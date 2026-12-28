@@ -26,6 +26,8 @@ targets:
       path: Smew/Info.plist
       properties:
         CFBundleDisplayName: Smew
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: { UIColorName: Background }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         # Landscape first: an iPad is on its keyboard.

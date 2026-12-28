@@ -1,0 +1,27 @@
+#!/bin/bash
+# Makes a signed build for TestFlight and opens it in Transporter, where you
+# click Deliver. Your Apple team's ID goes in ios/.team, which isn't in git.
+# For each build after the first, raise CURRENT_PROJECT_VERSION in project.yml.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+team=$(cat .team)
+number=$(sed -n 's/.*CURRENT_PROJECT_VERSION: "\([0-9]*\)".*/\1/p' project.yml)
+out="build/release-$number"
+rm -rf "$out"; mkdir -p "$out"
+quiet() { "$@" >> "$out/log" 2>&1 || { grep -E 'error|rror:' "$out/log" | tail -15 >&2; echo "the whole log: ios/$out/log" >&2; exit 1; }; }
+
+bin/project
+quiet xcodebuild -project Smew.xcodeproj -scheme Smew -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath "$out/Smew.xcarchive" -allowProvisioningUpdates DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic archive
+plutil -create xml1 "$out/export.plist"
+for pair in method=app-store-connect destination=export signingStyle=automatic teamID="$team"; do
+  plutil -insert "${pair%%=*}" -string "${pair#*=}" "$out/export.plist"
+done
+quiet xcodebuild -exportArchive -archivePath "$out/Smew.xcarchive" -exportOptionsPlist "$out/export.plist" \
+  -exportPath "$out" -allowProvisioningUpdates
+
+# What Apple gets has to be what the project says.
+got=$(unzip -p "$out/Smew.ipa" 'Payload/Smew.app/Info.plist' | plutil -extract CFBundleVersion raw -o - -)
+[ "$got" = "$number" ] || { echo "the build says $got, not $number" >&2; exit 1; }
+echo "build $number: ios/$out/Smew.ipa"
+[ "${1:-}" = --try ] || open -a Transporter "$out/Smew.ipa"
