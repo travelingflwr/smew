@@ -35,13 +35,33 @@ How rows are made from that is in `src/backend.cpp`: grouping by `thing`, folds,
 sign-ins as one question, who owes an answer, and the page. `tests/smew_tests.cpp`
 says what must hold. Port the tests with it.
 
+## The order: Mac first
+
+The owner's choice. The Mac has both hands: a trackpad that swipes like a phone, and a
+keyboard. What works there carries over to iPad and iPhone, and `hey` and Claude Code
+run on a Mac, so the question of who reads the mail for a phone can wait.
+
+1. See whether the helper builds and runs on the Mac: `cd helper && blood test && blood
+   build -o smewmail`, then `./smewmail list`. This decides the rest. If Blood has no
+   macOS build, say so before porting the helper to anything else.
+2. The list, on `rex/test/fake_helper`: look, folds, one page.
+3. Every action three ways: pointing at a row, a two-finger swipe on it, and a key (the
+   keys are in the README). A swipe is seen, and can be undone like the rest.
+4. Mail over the list, answers and the draft, still on the fake helper.
+5. Real mail. Then the menu bar icon, with a count when something needs you.
+
+Keep the views free of anything only a Mac has, so that iPad and iPhone can use them.
+
+Each computer keeps its own state in `~/.local/state/smew`: what was marked as seen in
+one Smew stays on the other's list, rules aren't shared, and both pay Claude to read the
+same mail. Fine for a start; it needs an answer before both are used every day.
+
 ## Still open
 
 1. **Who reads the mail for a phone?** `hey` and `claude` don't run on iOS. Proposal: a
    computer that is on runs the helper, and the phone talks to it over a private
    network. For other people that needs a server or another way into HEY.
-2. **Mac:** `hey` and Claude Code exist there, so the helper may run as it is, if Blood
-   builds for macOS. Not tried. SwiftUI over the helper would share its views with
+2. **SwiftUI or Qt on the Mac?** SwiftUI over the helper would share its views with
    iPhone and iPad; the Qt app would be quicker but less at home. Proposal: SwiftUI.
 3. **Touch has no pointing.** Proposal: answers stay visible as chips, a tap opens, a
    swipe is seen, a long press has why and delete.
