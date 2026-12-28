@@ -29,7 +29,7 @@ ApplicationWindow {
         location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/smew.conf"
         category: "text"
         property string family: ""
-        property int size: 7
+        property int size: 11
     }
     readonly property string family: saved.family || defaultFamily
     readonly property int textSize: Math.max(6, Math.min(32, saved.size))
@@ -156,7 +156,7 @@ ApplicationWindow {
     Shortcut { sequence: "F"; enabled: win.free; onActivated: fonts.open() }
     Shortcut { sequences: ["Ctrl++", "Ctrl+="]; onActivated: win.resize(1) }
     Shortcut { sequence: "Ctrl+-"; onActivated: win.resize(-1) }
-    Shortcut { sequence: "Ctrl+0"; onActivated: saved.size = 7 }
+    Shortcut { sequence: "Ctrl+0"; onActivated: saved.size = 11 }
     Shortcut { sequence: "?"; enabled: win.free || help.visible; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Q"; enabled: win.free; onActivated: Qt.quit() }
 

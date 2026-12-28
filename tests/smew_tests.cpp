@@ -602,7 +602,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!fonts->property("visible").toBool());
         QTest::keyClick(window, Qt::Key_Minus, Qt::ControlModifier);
-        QCOMPARE(window->property("textSize").toInt(), 6);
+        QCOMPARE(window->property("textSize").toInt(), 10);
 
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, '?');
