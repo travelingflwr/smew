@@ -18,6 +18,45 @@ items = [
     it(8, "Old Shop", "Delivered", 200, "done", "Lamp delivered", thing="lamp"),
     it(9, "The Gazette", "Issue 12", 7, "quiet", "Weekly news", kind="newsletter"),
     it(10, "Trail Outfitters", "Again!", 8, "quiet", "Sale on boots", kind="offer")]
+if (os.environ.get("SMEW_FAKE") or "").startswith("access"):
+    items += [it(11, "Google", "Security alert", 3, "quiet", "An app got access to your calendar", kind="access", sure=False)]
+    if os.environ["SMEW_FAKE"] == "access": items += [it(12, "Game Shop", "New sign-in", 4, "quiet", "Sign-in from Phoenix", kind="access"),
+        it(13, "Bank", "Sign-in blocked", 4, "trouble", "Strange sign-in blocked", kind="", thing="bank-signin")]
+def log(line):
+    if os.environ.get("SMEW_LOG"):
+        with open(os.environ["SMEW_LOG"], "a") as f: f.write(line + "\n")
+if os.environ.get("SMEW_FAKE") in ("answers", "unsent"):
+    items[2]["verdict"].update(answers=["Saturday works", "Sunday is better"], why="Maren asked a question and nobody answered yet")
+    items += [it(14, "Sam Reed", "Quote", 100, "moving", "Sam owes you the roof quote", thing="roof-quote")]
+    items[-1]["verdict"].update(waiting="Sam", why="You asked last, and Sam hasn't answered")
+    items += [it(15, "Kim Bo", "Keys", 5, "moving", "Kim is bringing the keys", thing="keys")]
+    items[-1]["verdict"].update(waiting="Kim")
+if os.environ.get("SMEW_FAKE") == "calm":
+    items = [i for i in items if i["verdict"]["status"] in ("done", "quiet", "moving")]
+verb = sys.argv[1]
+if verb in ("around", "github"):
+    things = []
+    if os.environ.get("SMEW_FAKE") in ("answers", "calm") and verb == "around":
+        things = [dict(id="x:agent-1", source="agent", state="moving", title="Claude is working in boathouse", detail="Running the tests", when="", at=ago(0), who="Claude Code", why="The agent reports this itself", url="", block="block:1"),
+                  dict(id="x:agent-2", source="agent", state="needs", title="Gone long ago", detail="", when="", at=ago(80), who="Claude Code", why="", url="", block="")]
+    if os.environ.get("SMEW_FAKE") == "answers" and verb == "github":
+        things = [dict(id="x:github-ann/kit-5", source="github", state="trouble", title="Checks failed on your pull request", detail="Add a lamp", when="", at=ago(2), who="ann/kit #5", why="The checks on its last commit failed", url="https://github.com/ann/kit/pull/5", block="")]
+    print(json.dumps({"things": things})); sys.exit()
+if verb == "draft":
+    words = sys.stdin.read(); log("draft " + sys.argv[2] + " " + words)
+    print(json.dumps({"text": words + ".\n\nSee you there!", "subject": "Re: Cabin", "from": "me@example.com", "to": ["Maren Holt <maren@example.com>"], "cc": []})); sys.exit()
+if verb == "send":
+    d = json.load(sys.stdin); log("send " + sys.argv[2].split("@")[0] + " " + ",".join(d["to"]) + " " + d["text"].replace("\n", "|"))
+    if os.environ.get("SMEW_FAKE") == "unsent": sys.exit(1)
+    print(json.dumps({"done": [int(sys.argv[2].split("@")[0])], "kept": []})); sys.exit()
+if verb == "go": log("go " + sys.argv[2]); print("{}"); sys.exit()
+if verb in ("rules", "rule", "forget"):
+    kept = os.environ.get("SMEW_LOG", "/dev/null") + ".rules"
+    rules = open(kept).read().splitlines() if os.path.exists(kept) else []
+    if verb == "rule": rules.append(sys.stdin.read())
+    if verb == "forget": rules.pop(int(sys.argv[2]))
+    if verb != "rules": open(kept, "w").write("\n".join(rules))
+    print(json.dumps({"rules": rules})); sys.exit()
 for i in items: i["unseen"] = i["id"] in (1, 7)
 if sys.argv[1] in ("seen", "delete"):
     with open(os.environ["SMEW_LOG"], "a") as f: f.write(" ".join([sys.argv[1]] + [a.split("@")[0] for a in sys.argv[2:]]) + "\n")

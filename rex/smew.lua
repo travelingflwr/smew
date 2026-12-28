@@ -63,11 +63,12 @@ local function rows_of(self)
     return rows, { all = #rows }
   end
   local c, things, by_name = self.cache, {}, {}
-  local folds = { new = {}, old = {}, offer = {}, newsletter = {}, notice = {} }
+  local folds = { new = {}, old = {}, access = {}, offer = {}, newsletter = {}, notice = {} }
   for _, it in ipairs(c.items or {}) do
     local v = it.verdict
     if (c.gone or {})[it.id .. "@" .. it.at] then -- deleted
     elseif not v then folds.new[#folds.new + 1] = it
+    elseif v.status == "quiet" and v.kind == "access" then folds.access[#folds.access + 1] = it -- only the owner knows if it was them
     elseif v.status == "quiet" and v.sure then
       local fold = folds[v.kind] or folds.notice
       fold[#fold + 1] = it
@@ -84,11 +85,15 @@ local function rows_of(self)
       if not v.sure then t.unsure = true end
     end
   end
+  if #folds.access == 1 then -- one alone says more as a card of its own
+    local it = table.remove(folds.access)
+    things[#things + 1] = { id = "thing:mail-" .. it.id, items = { it }, state = "unknown", lead = it.verdict }
+  end
   local rows, counts = {}, {}
   local function fold(state, name)
     if #folds[name] == 0 then return end
     local r = { id = "fold:" .. name, fold = name, section = state, items = folds[name], open = (c.open or {})[name] }
-    rows[#rows + 1], counts[state] = r, (counts[state] or 0) + #r.items
+    rows[#rows + 1], counts[state] = r, (counts[state] or 0) + (name == "access" and 1 or #r.items) -- which is one question
     if not r.open then return end
     for _, it in ipairs(r.items) do rows[#rows + 1] = { id = "mail:" .. it.id, items = { it }, inside = r, section = state } end
   end
@@ -106,6 +111,7 @@ local function rows_of(self)
       end
     end
     if s[1] == "new" then fold("new", "new")
+    elseif s[1] == "unknown" then fold("unknown", "access")
     elseif s[1] == "done" then fold("done", "old")
     elseif s[1] == "quiet" then for _, name in ipairs{ "offer", "newsletter", "notice" } do fold("quiet", name) end end
   end
@@ -126,6 +132,7 @@ local function count(n, one, many) return n .. " " .. (n == 1 and one or many or
 local function fold_title(r)
   if r.fold == "new" then return count(#r.items, "email") .. " not sorted yet" end
   if r.fold == "old" then return count(#r.items, "email") .. " about things that finished earlier" end
+  if r.fold == "access" then return count(#r.items, "sign-in or account change", "sign-ins and account changes") end
   return count(#r.items, r.fold)
 end
 
@@ -197,8 +204,9 @@ end
 local function card_of(self, r, on, width, offers)
   if r.fold then
     local note = r.open and "" or senders(r.items)
+    if r.fold == "access" and note ~= "" then note = "Was this you? " .. note end
     if r.fold == "new" then note = self.cache.sorting and "Claude is reading them…" or "Claude couldn't be reached. Open them here, or try again with g." end
-    return { title = fold_title(r), icon = r.open and "▾" or "▸", strong = on, when = offers, lines = note ~= "" and { { { { note, nil, "dim" } } } } or {} }
+    return { title = fold_title(r), icon = r.open and "▾" or "▸", color = r.fold == "access" and ui.state("idle").color or nil, strong = on, when = offers, lines = note ~= "" and { { { { note, nil, "dim" } } } } or {} }
   end
   -- The more it matters, the more it says. What's picked says everything.
   local s, v = ui.state(LOOK[r.section]), r.lead
@@ -219,7 +227,7 @@ local function offers_of(r)
   if r.inside == ALL then return { { "open", "open" } } end
   local out = {}
   if r.fold then out[1] = { "open", r.open and "close" or "open" } else out[1] = { "open", "open" } end
-  if r.fold ~= "new" then out[#out + 1] = { "seen", "seen" } end
+  if r.fold ~= "new" then out[#out + 1] = { "seen", (r.fold == "access" or r.lead and r.lead.kind == "access") and "it was me" or "seen" } end
   if r.fold ~= "new" then out[#out + 1] = { "delete", #r.items > 1 and "delete " .. #r.items or "delete" } end
   return out
 end

@@ -201,6 +201,157 @@ private slots:
         QVERIFY(!ids(backend).contains("mail:10"));
     }
 
+    // A click writes an answer to look at. Only sendDraft() sends, after a while.
+    void anAnswerIsWrittenShownAndThenSent() {
+        qputenv("SMEW_FAKE", "answers");
+        Backend backend(fakeHelper());
+        backend.setHoldTime(300);
+        backend.refresh();
+        QTRY_VERIFY(backend.loaded());
+        QCOMPARE(row(backend, "thing:cabin")["answers"].toStringList().size(), 2);
+        backend.answer("thing:cabin", "Saturday works");
+        QCOMPARE(backend.draft()["state"].toString(), QString("writing"));
+        QCOMPARE(backend.letter()["id"].toString(), QString("thing:cabin"));
+        QTRY_COMPARE(backend.draft()["state"].toString(), QString("ready"));
+        QTest::qWait(500);
+        QCOMPARE(log(), QStringList{"draft 103 Saturday works"});
+
+        // Taken back, it's as it was written.
+        backend.sendDraft("Saturday, 10 o'clock.");
+        QVERIFY(backend.draft().isEmpty());
+        QVERIFY(!ids(backend).contains("thing:cabin"));
+        QCOMPARE(backend.held()["to"].toString(), QString("Maren Holt <maren@example.com>"));
+        backend.undo();
+        QCOMPARE(backend.draft()["text"].toString(), QString("Saturday, 10 o'clock."));
+        QVERIFY(ids(backend).contains("thing:cabin"));
+        QTest::qWait(500);
+        QCOMPARE(log().size(), 1);
+
+        backend.sendDraft("Saturday it is.");
+        QTRY_COMPARE(log().size(), 2);
+        QCOMPARE(log().last(), QString("send 3 Maren Holt <maren@example.com> Saturday it is."));
+        QTest::qWait(500);
+        QCOMPARE(log().size(), 2); // once
+    }
+
+    void anAnswerThatWasNotSentComesBack() {
+        qputenv("SMEW_FAKE", "unsent");
+        Backend backend(fakeHelper());
+        backend.setHoldTime(50);
+        backend.refresh();
+        QTRY_VERIFY(backend.loaded());
+        backend.answer("thing:cabin", "Saturday works");
+        QTRY_COMPARE(backend.draft()["state"].toString(), QString("ready"));
+        backend.sendDraft("My own words.");
+        QTRY_COMPARE(backend.trouble(), QString("unsent"));
+        QTRY_COMPARE(backend.draft()["text"].toString(), QString("My own words."));
+        // An answer that was dropped can't be sent, nor one without text.
+        backend.sendDraft("  ");
+        backend.dropDraft();
+        backend.sendDraft("Again");
+        QTest::qWait(300);
+        QCOMPARE(log().filter("send").size(), 1);
+    }
+
+    void whoOwesAnAnswerForDaysNeedsYou() {
+        qputenv("SMEW_FAKE", "answers");
+        Backend backend(fakeHelper());
+        backend.refresh();
+        QTRY_VERIFY(backend.loaded());
+        QCOMPARE(row(backend, "thing:roof-quote")["state"].toString(), QString("needs"));
+        QCOMPARE(row(backend, "thing:roof-quote")["chase"].toString(), QString("Sam"));
+        QCOMPARE(row(backend, "thing:keys")["state"].toString(), QString("moving"));
+        QVERIFY(backend.watching().contains("Kim is bringing the keys"));
+    }
+
+    // Agents and pull requests are things too, but they aren't mail.
+    void notOnlyMailIsOnTheList() {
+        qputenv("SMEW_FAKE", "answers");
+        Backend backend(fakeHelper());
+        backend.setHoldTime(50);
+        QSignalSpy urls(&backend, &Backend::wantsUrl);
+        backend.refresh();
+        QTRY_VERIFY(ids(backend).contains("thing:x:agent-1"));
+        QTRY_VERIFY(ids(backend).contains("thing:x:github-ann/kit-5"));
+        QVERIFY(!ids(backend).contains("thing:x:agent-2")); // silent for days
+        const QVariantMap pull = row(backend, "thing:x:github-ann/kit-5");
+        QCOMPARE(pull["state"].toString(), QString("trouble"));
+        backend.open(pull["id"].toString());
+        QCOMPARE(urls.size(), 1);
+        QVERIFY(backend.letter().isEmpty());
+        backend.open("thing:x:agent-1");
+        QTRY_VERIFY(log().contains("go block:1"));
+        backend.answer("thing:x:agent-1", "hello");
+        QVERIFY(backend.draft().isEmpty());
+        backend.decide("delete", pull["id"].toString()); // can't be
+        QVERIFY(ids(backend).contains("thing:x:github-ann/kit-5"));
+        backend.decide("seen", pull["id"].toString());
+        QVERIFY(!ids(backend).contains("thing:x:github-ann/kit-5"));
+        QTRY_VERIFY(!log().filter("seen x:github").isEmpty());
+        QVERIFY(log().filter("draft").isEmpty());
+    }
+
+    void rulesAreKeptAndForgotten() {
+        Backend backend(fakeHelper());
+        backend.teach("  ");
+        backend.teach("Receipts are never news", "The \"Shop\"");
+        QTRY_COMPARE(backend.rules(), QStringList{"Receipts are never news (said about mail from \"The Shop\")"});
+        backend.forget(0);
+        QTRY_COMPARE(backend.rules(), QStringList());
+    }
+
+    // On a short page the least important folds first, and what needs you never does.
+    void theListKeepsToOnePage() {
+        Backend backend(fakeHelper());
+        backend.refresh();
+        QTRY_VERIFY(backend.loaded());
+        const QStringList whole = ids(backend);
+        backend.setPage(200, 100);
+        QCOMPARE(ids(backend), whole);
+        backend.setPage(28, 100);
+        QVERIFY(ids(backend).contains("fold:quiet"));
+        QVERIFY(!ids(backend).contains("heading:quiet"));
+        QVERIFY(ids(backend).contains("thing:refund"));
+        QCOMPARE(row(backend, "fold:quiet")["marks"].toStringList().size(), 3);
+        QCOMPARE(row(backend, "fold:quiet")["holds"].toList().size(), 2);
+        backend.setPage(3, 100);
+        QVERIFY(ids(backend).contains("fold:done"));
+        for (const char *stays : {"thing:cabin", "thing:bill-power", "thing:package-boots", "thing:mail-6"})
+            QVERIFY(ids(backend).contains(stays));
+        QCOMPARE(backend.counts()["quiet"].toInt(), 3);
+        QVERIFY(row(backend, "thing:package-boots")["brief"].toBool());
+        QVERIFY(!row(backend, "thing:cabin")["brief"].toBool());
+        QVERIFY(!row(backend, "thing:bill-power")["brief"].toBool());
+        // Opening one shows what it holds, and squeezes nothing else.
+        backend.toggle("quiet");
+        QVERIFY(ids(backend).contains("fold:offer"));
+        backend.toggle("offer");
+        QVERIFY(ids(backend).contains("mail:10"));
+        backend.setPage(200, 100);
+        QVERIFY(ids(backend).contains("heading:quiet"));
+    }
+
+    void signInsAreOneQuestion() {
+        qputenv("SMEW_FAKE", "access");
+        Backend backend(fakeHelper());
+        backend.refresh();
+        QTRY_VERIFY(backend.loaded());
+        const QVariantMap all = row(backend, "fold:access");
+        QCOMPARE(all["state"].toString(), QString("unknown"));
+        QCOMPARE(all["marks"].toStringList().size(), 2);
+        // One that looks wrong is never in there.
+        QCOMPARE(row(backend, "thing:bank-signin")["state"].toString(), QString("trouble"));
+        backend.toggle("access");
+        QCOMPARE(row(backend, "mail:12")["title"].toString(), QString("Sign-in from Phoenix"));
+
+        qputenv("SMEW_FAKE", "access-one");
+        Backend other(fakeHelper());
+        other.refresh();
+        QTRY_VERIFY(other.loaded());
+        QVERIFY(!ids(other).contains("fold:access"));
+        QCOMPARE(row(other, "thing:mail-11")["title"].toString(), QString("An app got access to your calendar"));
+    }
+
     void whatIsDecidedWaitsAndCanBeUndone() {
         Backend backend(fakeHelper());
         backend.refresh();
@@ -609,6 +760,69 @@ private slots:
         QTRY_VERIFY(help->property("opened").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
+
+        // An answer by mouse: the chip, the draft beside its mail, and typing in it
+        // doesn't work the window's keys.
+        auto type = [](QWindow *into, const QByteArray &keys) { for (const char key : keys) QTest::keyClick(into, key); };
+        const QString pictures = qEnvironmentVariable("SMEW_TEST_PICTURES");
+        qputenv("SMEW_FAKE", "answers");
+        backend.setHoldTime(600);
+        QTest::keyClick(window, Qt::Key_0, Qt::ControlModifier);
+        QCOMPARE(window->property("textSize").toInt(), 11);
+        backend.refresh();
+        QTRY_VERIFY(item(root, "answer:0") && item(root, "answer:0")->isVisible());
+        QTRY_VERIFY(item(root, "nudge") && !item(root, "calm")->isVisible());
+        if (!pictures.isEmpty())
+            window->grabWindow().save(pictures + "/list.png");
+        click(item(root, "answer:0"));
+        QTRY_VERIFY(letter->isVisible());
+        auto *sheet = letter->contentItem();
+        QTRY_VERIFY(item(sheet, "reply")->isVisible());
+        QCOMPARE(item(sheet, "recipients")->property("text").toString(), QString("To Maren Holt <maren@example.com>"));
+        QVERIFY(QTest::qWaitForWindowActive(letter));
+        QTRY_VERIFY(item(sheet, "reply")->hasActiveFocus());
+        type(letter, "sdqja ");
+        QVERIFY(letter->isVisible());
+        QVERIFY(item(sheet, "reply")->property("text").toString().startsWith("sdqja Saturday works."));
+        QVERIFY(backend.held().isEmpty());
+        // All of it is inside the window, also when the mail is long.
+        auto *send = item(sheet, "send");
+        QVERIFY(send->mapToScene({send->width(), send->height()}).y() <= letter->height());
+        QVERIFY(send->mapToScene({send->width(), 0}).x() <= letter->width());
+        if (!pictures.isEmpty())
+            letter->grabWindow().save(pictures + "/letter.png");
+        QTest::keyClick(letter, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_VERIFY(!letter->isVisible());
+        QTRY_COMPARE(text("note"), QString("Sending to Maren Holt <maren@example.com>."));
+        QTRY_COMPARE(log().filter("send 3").size(), 1);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
+        // Why, and a rule.
+        window->setProperty("picked", "thing:x:agent-1");
+        QTest::keyClick(window, Qt::Key_W);
+        auto *why = window->findChild<QObject *>("why");
+        QTRY_VERIFY(why->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!why->property("visible").toBool());
+        window->setProperty("picked", "thing:roof-quote");
+        QTest::keyClick(window, Qt::Key_W);
+        QTRY_VERIFY(why->property("opened").toBool());
+        type(window, "Sam is always slow");
+        if (!pictures.isEmpty())
+            window->grabWindow().save(pictures + "/why.png");
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(backend.rules().size(), 1);
+        QVERIFY(backend.rules().first().startsWith("Sam is always slow (said"));
+        QTRY_VERIFY(!why->property("visible").toBool());
+
+        // Nothing needs you: it says so, and what it watches.
+        qputenv("SMEW_FAKE", "calm");
+        backend.refresh();
+        QTRY_VERIFY(item(root, "calm")->isVisible());
+        QTRY_VERIFY(text("calmDetail").contains("Boots arrive Tuesday"));
+        if (!pictures.isEmpty())
+            window->grabWindow().save(pictures + "/calm.png");
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

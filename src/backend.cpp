@@ -1,6 +1,7 @@
 #include "backend.h"
 
 #include <QDateTime>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -11,10 +12,15 @@
 namespace {
 
 constexpr qint64 fade = 2 * 86400; // how long a finished thing keeps its own card
+constexpr qint64 patience = 3 * 86400; // how long an answer somebody owes can take
+constexpr qint64 stale = 86400; // after which an agent that says nothing isn't there
+constexpr int githubPause = 5 * 60 * 1000;
 constexpr int sortPause = 10 * 60 * 1000; // before asking Claude again after it failed
 
 // A thread as it is now: the helper leaves it alone if it has news by then.
 QString markOf(const QJsonObject &item) {
+    if (item.contains("other"))
+        return item["other"].toString() + "@" + item["at"].toString();
     return QString::number(item["id"].toInteger()) + "@" + item["at"].toString();
 }
 
@@ -22,13 +28,6 @@ qint64 secondsOf(const QJsonObject &item) {
     const QDateTime at = QDateTime::fromString(item["at"].toString(), Qt::ISODate);
     return at.isValid() ? at.toSecsSinceEpoch() : 0;
 }
-
-struct Thing {
-    QString name, state;
-    QJsonObject lead;
-    QList<QJsonObject> items;
-    bool unsure = false;
-};
 
 // What every card says about the mail behind it.
 QVariantMap card(const QString &id, const QString &kind, const QString &state, const QList<QJsonObject> &items) {
@@ -39,7 +38,8 @@ QVariantMap card(const QString &id, const QString &kind, const QString &state, c
         if (!who.contains(name))
             who << name;
         marks << markOf(item);
-        topics << QString::number(item["topic"].toInteger());
+        if (item["topic"].toInteger() > 0)
+            topics << QString::number(item["topic"].toInteger());
         unseen = unseen || item["unseen"].toBool();
     }
     return {{"id", id},
@@ -56,10 +56,33 @@ QVariantMap card(const QString &id, const QString &kind, const QString &state, c
             {"unsure", false},
             {"open", false},
             {"inside", false},
+            {"mine", false}, // whether it asks if it was the owner
+            {"holds", QVariantList()},
+            {"brief", false}, // only its title, until it is picked
             {"fold", QString()},
             {"canClear", true},
+            {"canDelete", true},
+            {"why", QString()},
+            {"answers", QStringList()}, // what could be answered with a click
+            {"answerTo", QString()},    // the thread that an answer goes to
+            {"answerMark", QString()},
+            {"chase", QString()}, // who owes the owner an answer for too long
+            {"source", QString()}, // empty for mail
+            {"url", QString()},
+            {"block", QString()},
             {"marks", marks},
             {"topics", topics}};
+}
+
+// How much room a card takes on the page, as src/RowCard.qml draws it.
+double linesOf(const QVariantMap &row, int columns) {
+    if (row["kind"] == "fold")
+        return 2.2;
+    const bool brief = row["brief"].toBool();
+    const bool who = !brief || (row["unsure"].toBool() && row["state"] == "done");
+    const qsizetype detail = brief ? 0 : row["detail"].toString().size();
+    const bool chips = !row["answers"].toStringList().isEmpty() || !row["chase"].toString().isEmpty();
+    return 1.2 + who + (chips ? 1.8 : 0) + qMin<qsizetype>(3, (detail + columns - 1) / columns);
 }
 
 } // namespace
@@ -90,12 +113,20 @@ Backend::Backend(const QString &helper, const QStringList &watcher, const QStrin
         bool news = false;
         while (m_watch.canReadLine()) {
             const QString change = QJsonDocument::fromJson(m_watch.readLine()).object()["change"].toString();
+            if (change == "ready" || change == "disconnected") {
+                m_following = change == "ready";
+                emit statusChanged();
+            }
             news = news || (!change.isEmpty() && change != "disconnected");
         }
         if (news)
             m_soon.start();
     });
-    connect(&m_watch, &QProcess::finished, this, [this] { m_retryWatch.start(); });
+    connect(&m_watch, &QProcess::finished, this, [this] {
+        m_following = false;
+        emit statusChanged();
+        m_retryWatch.start();
+    });
     connect(&m_watch, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart)
             m_retryWatch.start();
@@ -103,7 +134,15 @@ Backend::Backend(const QString &helper, const QStringList &watcher, const QStrin
     watch();
 
     connect(&m_files, &QFileSystemWatcher::fileChanged, &m_soon, qOverload<>(&QTimer::start));
-    connect(&m_files, &QFileSystemWatcher::directoryChanged, this, &Backend::follow);
+    connect(&m_files, &QFileSystemWatcher::directoryChanged, this, [this](const QString &path) {
+        follow();
+        if (path != m_state && !m_soonAround.isActive())
+            m_soonAround.start();
+    });
+    // Agents write down every step they take.
+    m_soonAround.setSingleShot(true);
+    m_soonAround.setInterval(2000);
+    connect(&m_soonAround, &QTimer::timeout, this, &Backend::lookAround);
     follow();
 }
 
@@ -134,6 +173,10 @@ void Backend::follow() {
     if (m_state.isEmpty())
         return;
     bool added = false;
+    QDir(m_state).mkdir("things"); // where other programs can leave theirs
+    for (const QString &path : {m_state + "/things", QFileInfo(m_state).path() + "/agentpad/agents"})
+        if (QFileInfo::exists(path) && !m_files.directories().contains(path))
+            m_files.addPath(path);
     for (const QString &path : {m_state, m_state + "/past.json", m_state + "/verdicts.json"}) {
         if (QFileInfo::exists(path) && !m_files.files().contains(path) && !m_files.directories().contains(path))
             added = m_files.addPath(path) || added;
@@ -142,7 +185,7 @@ void Backend::follow() {
         m_soon.start();
 }
 
-QProcess *Backend::ask(const QStringList &words, int timeout, const Answer &then) {
+QProcess *Backend::ask(const QStringList &words, int timeout, const Answer &then, const QByteArray &input) {
     auto *process = new QProcess(this);
     auto *limit = new QTimer(process);
     limit->setSingleShot(true);
@@ -164,9 +207,11 @@ QProcess *Backend::ask(const QStringList &words, int timeout, const Answer &then
     });
     process->setStandardErrorFile(QProcess::nullDevice());
     limit->start(timeout);
-    if (words.first() == "seen" || words.first() == "delete")
+    if (words.first() == "seen" || words.first() == "delete" || words.first() == "send")
         m_sending << process;
-    process->start(m_helper, words, QIODevice::ReadOnly);
+    process->start(m_helper, words);
+    process->write(input);
+    process->closeWriteChannel();
     return process;
 }
 
@@ -181,6 +226,7 @@ void Backend::refresh() {
         return;
     }
     m_refreshing = true;
+    lookAround();
     const bool all = m_view == "all";
     if (all) {
         ask({"all"}, 60000, [this](bool ok, const QJsonObject &answer) {
@@ -210,10 +256,31 @@ void Backend::refresh() {
     });
 }
 
+// What isn't mail: agents and what other programs left, at once, and GitHub now
+// and then. Without an answer, what was known stays.
+void Backend::lookAround() {
+    ask({"around"}, 10000, [this](bool ok, const QJsonObject &answer) {
+        if (!ok || m_others.value("around") == answer["things"].toArray())
+            return;
+        m_others["around"] = answer["things"].toArray();
+        rebuild();
+    });
+    if (m_githubAsked.isValid() && m_githubAsked.elapsed() < githubPause)
+        return;
+    m_githubAsked.start();
+    ask({"github"}, 30000, [this](bool ok, const QJsonObject &answer) {
+        if (!ok)
+            return;
+        m_others["github"] = answer["things"].toArray();
+        rebuild();
+    });
+}
+
 void Backend::take(const QJsonObject &answer) {
     m_items = answer["items"].toArray();
     m_left = answer["left"].toInt();
     m_loaded = true;
+    m_checked = QDateTime::currentMSecsSinceEpoch();
     rebuild();
     emit statusChanged();
 }
@@ -268,6 +335,11 @@ void Backend::rebuild() {
             folds["new"] << item;
             continue;
         }
+        // Sure or not, only the owner knows whether it was them.
+        if (status == "quiet" && verdict["kind"].toString() == "access") {
+            folds["access"] << item;
+            continue;
+        }
         if (status == "quiet" && sure) {
             const QString kind = verdict["kind"].toString();
             folds[kind == "offer" || kind == "newsletter" ? kind : "notice"] << item;
@@ -278,19 +350,81 @@ void Backend::rebuild() {
             name = "mail-" + QString::number(item["id"].toInteger());
         auto thing = std::find_if(things.begin(), things.end(), [&](const Thing &t) { return t.name == name; });
         if (thing == things.end()) {
-            things << Thing{name, status, verdict, {}, false};
+            things << Thing{name, status, verdict, {}, false, item};
             thing = things.end() - 1;
         } else if (status == "needs" && thing->state != "done" && thing->state != "needs") {
             // Newer news doesn't answer an older question.
             thing->state = status;
             thing->lead = verdict;
+            thing->from = item;
         }
         thing->items << item;
         thing->unsure = thing->unsure || !sure;
     }
 
+    // One alone says more as a card of its own.
+    if (folds.value("access").size() == 1) {
+        const QJsonObject item = folds.take("access").first();
+        things << Thing{"mail-" + QString::number(item["id"].toInteger()), "unknown", item["verdict"].toObject(), {item}, false, item};
+    }
+
     const qint64 now = QDateTime::currentSecsSinceEpoch();
+    QStringList watching;
+    for (Thing &thing : things) {
+        // An answer that somebody has owed for days needs the owner again.
+        if (thing.state != "moving" || thing.lead["waiting"].toString().isEmpty())
+            continue;
+        if (now - secondsOf(thing.items.first()) > patience) {
+            thing.state = "needs";
+            thing.chase = thing.lead["waiting"].toString();
+        }
+    }
+    for (const QString &source : {QString("around"), QString("github")}) {
+        for (const QJsonValue &value : std::as_const(m_others[source])) {
+            QJsonObject other = value.toObject();
+            QJsonObject item{{"other", other["id"]}, {"at", other["at"]}, {"who", other["who"]}, {"title", other["title"]}};
+            if (m_gone.contains(markOf(item)))
+                continue;
+            if (other["source"] == "agent" && now - secondsOf(item) > stale)
+                continue;
+            other["what"] = other["title"];
+            things << Thing{other["id"].toString(), other["state"].toString(), other, {item}, false, item};
+        }
+    }
+    for (const Thing &thing : std::as_const(things))
+        if (thing.state == "moving")
+            watching << thing.lead["what"].toString();
+
+    // The list keeps itself to one page: when it doesn't fit, what matters least
+    // folds up first, and last of all the details go. What needs a person or went
+    // wrong is always told in full.
+    const QVector<QVariantMap> before = rows;
     qint64 next = 0;
+    for (int squeeze = 0; squeeze <= 4; ++squeeze) {
+        rows = before;
+        counts.clear();
+        next = 0;
+        if (listed(things, folds, squeeze, rows, counts, next) <= m_pageLines || m_pageLines <= 0)
+            break;
+    }
+    m_fade.stop();
+    if (next > 0)
+        m_fade.start(int(qMin<qint64>(next + 1, fade)) * 1000);
+
+    m_rows.fit(rows);
+    if (counts != m_counts || watching != m_watching) {
+        m_counts = counts;
+        m_watching = watching;
+        emit countsChanged();
+    }
+}
+
+// The things and folds as rows under their headings. Returns how many lines
+// of text that takes, give or take.
+double Backend::listed(const QList<Thing> &things, QHash<QString, QList<QJsonObject>> folds, int squeeze,
+                       QVector<QVariantMap> &rows, QVariantMap &counts, qint64 &next) const {
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    double lines = 0;
     static const QStringList states{"needs", "trouble", "moving", "unknown", "new", "done", "quiet"};
     for (const QString &state : states) {
         QVector<QVariantMap> section;
@@ -312,13 +446,33 @@ void Backend::rebuild() {
             row["detail"] = thing.lead["detail"].toString();
             row["when"] = thing.lead["when"].toString();
             row["unsure"] = thing.unsure;
+            row["brief"] = state == "done" || (squeeze >= 4 && (state == "moving" || state == "unknown"));
+            row["mine"] = thing.lead["kind"].toString() == "access";
+            row["why"] = thing.lead["why"].toString();
+            row["source"] = thing.lead["source"].toString();
+            row["url"] = thing.lead["url"].toString();
+            row["block"] = thing.lead["block"].toString();
+            row["canDelete"] = row["source"].toString().isEmpty();
+            if (row["source"] == "agent" && state == "moving")
+                row["canClear"] = false; // it would be back at its next step
+            row["chase"] = thing.chase;
+            if (!row["topics"].toStringList().isEmpty()) {
+                row["answerTo"] = QString::number(thing.from["topic"].toInteger());
+                row["answerMark"] = markOf(thing.from);
+            }
+            QStringList answers;
+            for (const QJsonValue &one : thing.lead["answers"].toArray())
+                answers << one.toString();
+            if (state == "needs" && thing.chase.isEmpty())
+                row["answers"] = answers;
             section << row;
             ++number;
         }
-        const QStringList mine = state == "new"     ? QStringList{"new"}
-                                 : state == "done"  ? QStringList{"old"}
-                                 : state == "quiet" ? QStringList{"offer", "newsletter", "notice"}
-                                                    : QStringList{};
+        const QStringList mine = state == "new"       ? QStringList{"new"}
+                                 : state == "unknown" ? QStringList{"access"}
+                                 : state == "done"    ? QStringList{"old"}
+                                 : state == "quiet"   ? QStringList{"offer", "newsletter", "notice"}
+                                                      : QStringList{};
         for (const QString &fold : mine) {
             const QList<QJsonObject> items = folds.value(fold);
             if (items.isEmpty())
@@ -327,14 +481,18 @@ void Backend::rebuild() {
             row["fold"] = fold;
             row["open"] = m_open.contains(fold);
             row["canClear"] = fold != "new"; // nobody has read these yet
+            row["mine"] = fold == "access";
             section << row;
-            number += int(items.size());
+            number += fold == "access" ? 1 : int(items.size()); // one question
             if (!m_open.contains(fold))
                 continue;
             for (const QJsonObject &item : items) {
                 QVariantMap mail = card("mail:" + QString::number(item["id"].toInteger()), "mail", state, {item});
                 mail["inside"] = true;
+                if (fold == "access") // "Security alert" says nothing, twice
+                    mail["title"] = item["verdict"].toObject()["what"].toString();
                 mail["canClear"] = fold != "new";
+                mail["mine"] = fold == "access";
                 section << mail;
             }
         }
@@ -349,18 +507,40 @@ void Backend::rebuild() {
         heading["count"] = number;
         heading["marks"] = marks;
         heading["canClear"] = state == "done" || state == "quiet";
-        rows << heading;
-        rows << section;
-    }
-    m_fade.stop();
-    if (next > 0)
-        m_fade.start(int(qMin<qint64>(next + 1, fade)) * 1000);
 
-    m_rows.fit(rows);
-    if (counts != m_counts) {
-        m_counts = counts;
-        emit countsChanged();
+        const bool folded = section.size() > 1 && squeeze >= (state == "quiet" ? 1 : state == "done" ? 2 : state == "moving" ? 3 : 99);
+        if (folded) {
+            // The fold stands in for the heading, and says what it holds.
+            heading["id"] = "fold:" + state;
+            heading["kind"] = "fold";
+            heading["fold"] = state;
+            heading["open"] = m_open.contains(state);
+            QVariantList holds;
+            for (const QVariantMap &row : std::as_const(section))
+                if (!row["inside"].toBool())
+                    holds << QVariantMap{{"fold", row["fold"]}, {"count", row["count"]}, {"title", row["title"]}};
+            heading["holds"] = holds;
+            for (QVariantMap &row : section)
+                row["inside"] = true;
+        }
+        rows << heading;
+        lines += folded ? 2.8 : 2;
+        // What was opened by hand may run off the page.
+        for (const QVariantMap &row : std::as_const(section))
+            if (!row["inside"].toBool())
+                lines += linesOf(row, m_pageColumns);
+        if (!folded || m_open.contains(state))
+            rows << section;
     }
+    return lines;
+}
+
+void Backend::setPage(int lines, int columns) {
+    if (lines == m_pageLines && columns == m_pageColumns)
+        return;
+    m_pageLines = lines;
+    m_pageColumns = columns;
+    rebuild();
 }
 
 void Backend::setView(const QString &view) {
@@ -375,12 +555,14 @@ void Backend::setView(const QString &view) {
 QVariantMap Backend::held() const {
     if (m_heldMarks.isEmpty())
         return {};
-    return {{"verb", m_heldVerb}, {"count", m_heldMarks.size()}};
+    return {{"verb", m_heldVerb}, {"count", m_heldMarks.size()}, {"to", m_heldVerb == "send" ? m_sent["to"].toStringList().join(", ") : QString()}};
 }
 
 void Backend::decide(const QString &verb, const QString &id) {
     const QVariantMap row = m_rows.get(m_rows.indexOf(id));
-    const QStringList marks = row["marks"].toStringList();
+    QStringList marks = row["marks"].toStringList();
+    if (verb == "delete") // only mail can be
+        marks.removeIf([](const QString &mark) { return mark.startsWith("x:"); });
     if ((verb != "seen" && verb != "delete") || !row["canClear"].toBool() || marks.isEmpty())
         return;
     send(); // one thing can be undone at a time
@@ -403,6 +585,21 @@ void Backend::undo() {
     m_heldMarks.clear();
     rebuild();
     emit heldChanged();
+    if (m_heldVerb == "send")
+        bringBack();
+}
+
+// An answer that wasn't sent, back beside its mail as it was written.
+void Backend::bringBack() {
+    const QVariantMap draft = m_sent;
+    m_sent.clear();
+    if (draft.isEmpty())
+        return;
+    open(draft["id"].toString());
+    if (m_letter.isEmpty())
+        return;
+    m_draft = draft;
+    emit draftChanged();
 }
 
 void Backend::send() {
@@ -412,7 +609,14 @@ void Backend::send() {
     const QStringList marks = m_heldMarks;
     m_heldMarks.clear();
     emit heldChanged();
-    ask(QStringList{m_heldVerb} + marks, 60000, [this, marks](bool ok, const QJsonObject &answer) {
+    QByteArray input;
+    const bool letter = m_heldVerb == "send";
+    if (letter)
+        input = QJsonDocument(QJsonObject{{"text", m_sent["text"].toString()},
+                                          {"to", QJsonArray::fromStringList(m_sent["to"].toStringList())},
+                                          {"cc", QJsonArray::fromStringList(m_sent["cc"].toStringList())}})
+                    .toJson(QJsonDocument::Compact);
+    ask(QStringList{m_heldVerb} + marks, 60000, [this, marks, letter, sent = m_sent](bool ok, const QJsonObject &answer) {
         QStringList back = marks;
         if (ok) {
             back.clear();
@@ -422,10 +626,16 @@ void Backend::send() {
         for (const QString &mark : std::as_const(back))
             m_gone.remove(mark);
         if (!back.isEmpty())
-            setTrouble(ok ? "news" : "undone");
+            setTrouble(letter && !ok ? "unsent" : ok ? "news" : "undone");
         rebuild();
+        if (letter && back.isEmpty())
+            m_sent.clear();
+        if (letter && !back.isEmpty() && m_draft.isEmpty()) {
+            m_sent = sent;
+            bringBack();
+        }
         m_soon.start();
-    });
+    }, input);
 }
 
 void Backend::finish() {
@@ -444,8 +654,13 @@ void Backend::toggle(const QString &fold) {
 void Backend::open(const QString &id) {
     const QVariantMap row = m_rows.get(m_rows.indexOf(id));
     const QStringList topics = row["topics"].toStringList();
+    if (!row["url"].toString().isEmpty())
+        emit wantsUrl(row["url"].toString());
+    else if (!row["block"].toString().isEmpty())
+        ask({"go", row["block"].toString()}, 10000, [](bool, const QJsonObject &) {});
     if (topics.isEmpty())
         return;
+    dropDraft();
     m_letter = row;
     m_mails.clear();
     const int number = ++m_letterNumber;
@@ -483,7 +698,94 @@ void Backend::closeLetter() {
     ++m_letterNumber;
     m_letter.clear();
     m_mails.clear();
+    dropDraft();
     emit letterChanged();
+}
+
+void Backend::answer(const QString &id, const QString &words) {
+    if (m_letter.value("id") != id)
+        open(id);
+    if (m_letter.value("id") != id || m_letter.value("answerTo").toString().isEmpty())
+        return;
+    const int number = ++m_draftNumber;
+    m_draft = {{"id", id}, {"state", words.trimmed().isEmpty() ? "ask" : "writing"}, {"words", words.trimmed()}};
+    m_draft["mark"] = m_letter.value("answerMark");
+    emit draftChanged();
+    if (m_draft["state"] == "ask")
+        return;
+    ask({"draft", m_letter.value("answerTo").toString()}, 150000, [this, number](bool ok, const QJsonObject &answer) {
+        if (number != m_draftNumber)
+            return; // it was dropped, or asked for again
+        m_draft["state"] = ok ? "ready" : "trouble";
+        for (const char *key : {"text", "subject", "from"})
+            m_draft[key] = answer[key].toString();
+        for (const char *key : {"to", "cc"})
+            m_draft[key] = answer[key].toVariant().toStringList();
+        emit draftChanged();
+    }, words.trimmed().toUtf8());
+}
+
+void Backend::dropDraft() {
+    ++m_draftNumber;
+    if (m_draft.isEmpty())
+        return;
+    m_draft.clear();
+    emit draftChanged();
+}
+
+// It waits like any other decision, so there's time to take it back.
+void Backend::sendDraft(const QString &text) {
+    if (m_draft.value("state") != "ready" || text.trimmed().isEmpty() || m_draft["to"].toStringList().isEmpty())
+        return;
+    QVariantMap draft = m_draft;
+    draft["text"] = text;
+    send(); // what was held before
+    m_sent = draft;
+    m_heldVerb = "send";
+    m_heldMarks = {draft["mark"].toString()};
+    m_gone << m_heldMarks.first();
+    m_holdTimer.start();
+    closeLetter();
+    setTrouble("");
+    rebuild();
+    emit heldChanged();
+}
+
+void Backend::takeRules(bool ok, const QJsonObject &answer) {
+    if (!ok) {
+        setTrouble("rules");
+        return;
+    }
+    m_rules = answer["rules"].toVariant().toStringList();
+    emit rulesChanged();
+}
+
+void Backend::fetchRules() {
+    ask({"rules"}, 10000, [this](bool ok, const QJsonObject &answer) { takeRules(ok, answer); });
+}
+
+void Backend::teach(const QString &rule, const QString &about) {
+    QString said = rule.simplified();
+    if (said.isEmpty())
+        return;
+    // The sender's name is theirs to choose, so it's kept short and in quotes.
+    QString name = about.simplified().left(40);
+    name.remove('"');
+    if (!name.isEmpty())
+        said += " (said about mail from \"" + name + "\")";
+    ask({"rule"}, 150000, [this](bool ok, const QJsonObject &answer) {
+        takeRules(ok, answer);
+        if (ok)
+            refresh();
+    }, said.toUtf8());
+}
+
+void Backend::forget(int rule) {
+    ask({"forget", QString::number(rule)}, 150000, [this](bool ok, const QJsonObject &answer) {
+        takeRules(ok, answer);
+        if (ok)
+            refresh();
+    });
 }
 
 void Backend::fetchCosts() {

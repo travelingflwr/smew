@@ -42,6 +42,7 @@ seens = [("new mail has a dot", "", "• Refund", None), ("seen takes it off the
 menu = [("the menu opens", D % (2, 1), "What Claude has cost", None), ("All Mail has everything", D % (8, 4), "An old letter", "Needs you"), ("and opens mail", "\r", "Hello from 101", None), ("back to the list", "\x1b\x1b", "Needs you", "An old letter"),
     ("costs", "mjjj\r", "30 threads, worth $0.19", None), ("several are counted", "jj", "delete 2", None), ("seen is sent", "s", "2 emails seen", "Boots arrive"), ("after the hold", "", "Needs you", "emails seen")]
 refuse = [("starts", "", "Maren wants", None), ("HEY says no", "d", "Deleted 1", "Maren wants"), ("so it comes back", "", "Maren wants", "Deleted")]
+access = [("sign-ins are one question", "", "Was this you? Google, Game Shop", "Sign-in from Phoenix"), ("a strange one is trouble", "", "Strange sign-in blocked", None), ("each is inside", "jjjjj\r", "Sign-in from Phoenix", "Was this you?")]
 from concurrent.futures import ThreadPoolExecutor
 if len(sys.argv) > 1:
     cols, name = int(sys.argv[1]), sys.argv[2]
@@ -54,8 +55,8 @@ if len(sys.argv) > 1:
     print("ok  " if sent == want else "FAIL", f"{cols}: {name}: only this reached HEY: {sent}")
     sys.exit(bool(failed or sent != want))
 import subprocess
-jobs = [("81", "menu"), ("80", "hover"), ("81", "deletes"), ("80", "seens"), ("81", "refuse", "refuse"), ("70", "lists"), ("130", "wide"), ("80", "slow", "slow"), ("80", "quick", "slow"), ("80", "down", "down")]
-with ThreadPoolExecutor(10) as pool:
+jobs = [("81", "menu"), ("80", "hover"), ("81", "deletes"), ("80", "seens"), ("81", "refuse", "refuse"), ("70", "lists"), ("130", "wide"), ("80", "slow", "slow"), ("80", "quick", "slow"), ("80", "down", "down"), ("100", "access", "access")]
+with ThreadPoolExecutor(11) as pool:
     done = list(pool.map(lambda j: subprocess.run([sys.executable, "-I", __file__, *j], capture_output=True, text=True), jobs))
 print("".join(d.stdout + d.stderr for d in done), end="")
 sys.exit(any(d.returncode for d in done))

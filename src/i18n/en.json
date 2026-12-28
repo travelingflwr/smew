@@ -23,6 +23,24 @@
     "one": "%Ln notice",
     "other": "%Ln notices"
   },
+  "%Ln quiet emails": {
+    "one": "%Ln quiet email",
+    "other": "%Ln quiet emails"
+  },
+  "%Ln things done": {
+    "one": "%Ln thing done",
+    "other": "%Ln things done"
+  },
+  "%Ln things under way": {
+    "one": "%Ln thing under way",
+    "other": "%Ln things under way"
+  },
+  "it was me": "it was me",
+  "%Ln sign-ins and account changes": {
+    "one": "%Ln sign-in or account change",
+    "other": "%Ln sign-ins and account changes"
+  },
+  "Was this you? %1": "Was this you? %1",
   "%Ln offers": {
     "one": "%Ln offer",
     "other": "%Ln offers"
@@ -72,7 +90,6 @@
   "New": "New",
   "Not read by Claude yet. Open them here, or check again.": "Not read by Claude yet. Open them here, or check again.",
   "Not sure": "Not sure",
-  "Nothing needs you, and there's nothing left to let go of.": "Nothing needs you, and there's nothing left to let go of.",
   "Open it": "Open it",
   "Pick something": "Pick something",
   "Quiet": "Quiet",
@@ -100,5 +117,34 @@
   "now": "now",
   "open": "open",
   "seen": "seen",
-  "undo": "undo"
+  "undo": "undo",
+  "%1 still hasn't answered": "%1 still hasn't answered",
+  "HEY didn't say it was sent. Look in All Mail before you send it again.": "HEY didn't say it was sent. Look in All Mail before you send it again.",
+  "Smew couldn't keep that rule.": "Smew couldn't keep that rule.",
+  "Sending to %1.": "Sending to %1.",
+  "nudge %1": "nudge %1",
+  "say it myself…": "say it myself…",
+  "why": "why",
+  "Nothing needs you": "Nothing needs you",
+  "Listening for mail": "Listening for mail",
+  "Looked at %1": "Looked at %1",
+  "%1. Keeping an eye on: %2": "%1. Keeping an eye on: %2",
+  "There's nothing left to let go of.": "There's nothing left to let go of.",
+  "What you taught Smew": "What you taught Smew",
+  "Answer it": "Answer it",
+  "Why it's here": "Why it's here",
+  "Not right? Say how it should be, like “receipts are never news”": "Not right? Say how it should be, like “receipts are never news”",
+  "remember this": "remember this",
+  "forget": "forget",
+  "Another rule, in your own words": "Another rule, in your own words",
+  "Claude reads the list again after each change.": "Claude reads the list again after each change.",
+  "To %1, copy to %2": "To %1, copy to %2",
+  "To %1": "To %1",
+  "Claude is writing it: “%1”": "Claude is writing it: “%1”",
+  "Claude couldn't write it. Try again in a moment.": "Claude couldn't write it. Try again in a moment.",
+  "Or say it differently…": "Or say it differently…",
+  "What do you want to say, in a few words?": "What do you want to say, in a few words?",
+  "send": "send",
+  "never mind": "never mind",
+  "answer": "answer"
 }

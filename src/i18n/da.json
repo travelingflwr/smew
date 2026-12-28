@@ -23,6 +23,24 @@
     "one": "%Ln besked",
     "other": "%Ln beskeder"
   },
+  "%Ln quiet emails": {
+    "one": "%Ln stille mail",
+    "other": "%Ln stille mails"
+  },
+  "%Ln things done": {
+    "one": "%Ln ting færdig",
+    "other": "%Ln ting færdige"
+  },
+  "%Ln things under way": {
+    "one": "%Ln ting på vej",
+    "other": "%Ln ting på vej"
+  },
+  "it was me": "det var mig",
+  "%Ln sign-ins and account changes": {
+    "one": "%Ln login eller kontoændring",
+    "other": "%Ln logins og kontoændringer"
+  },
+  "Was this you? %1": "Var det dig? %1",
   "%Ln offers": {
     "one": "%Ln tilbud",
     "other": "%Ln tilbud"
@@ -72,7 +90,6 @@
   "New": "Nyt",
   "Not read by Claude yet. Open them here, or check again.": "Claude har ikke læst dem endnu. Åbn dem her, eller tjek igen.",
   "Not sure": "Usikkert",
-  "Nothing needs you, and there's nothing left to let go of.": "Intet har brug for dig, og der er ikke mere at give slip på.",
   "Open it": "Åbn det",
   "Pick something": "Vælg noget",
   "Quiet": "Stille",
@@ -100,5 +117,34 @@
   "now": "nu",
   "open": "åbn",
   "seen": "set",
-  "undo": "fortryd"
+  "undo": "fortryd",
+  "%1 still hasn't answered": "%1 har stadig ikke svaret",
+  "HEY didn't say it was sent. Look in All Mail before you send it again.": "HEY bekræftede ikke, at den blev sendt. Se i Al mail, før du sender den igen.",
+  "Smew couldn't keep that rule.": "Smew kunne ikke gemme den regel.",
+  "Sending to %1.": "Sender til %1.",
+  "nudge %1": "skub til %1",
+  "say it myself…": "sig det selv…",
+  "why": "hvorfor",
+  "Nothing needs you": "Intet har brug for dig",
+  "Listening for mail": "Lytter efter mail",
+  "Looked at %1": "Tjekket kl. %1",
+  "%1. Keeping an eye on: %2": "%1. Holder øje med: %2",
+  "There's nothing left to let go of.": "Der er ikke mere at give slip på.",
+  "What you taught Smew": "Det du har lært Smew",
+  "Answer it": "Svar på det",
+  "Why it's here": "Hvorfor det er her",
+  "Not right? Say how it should be, like “receipts are never news”": "Ikke rigtigt? Sig hvordan det skal være, fx “kvitteringer er aldrig nyheder”",
+  "remember this": "husk det",
+  "forget": "glem",
+  "Another rule, in your own words": "En regel mere, med dine egne ord",
+  "Claude reads the list again after each change.": "Claude læser listen igen efter hver ændring.",
+  "To %1, copy to %2": "Til %1, kopi til %2",
+  "To %1": "Til %1",
+  "Claude is writing it: “%1”": "Claude skriver det: “%1”",
+  "Claude couldn't write it. Try again in a moment.": "Claude kunne ikke skrive det. Prøv igen om lidt.",
+  "Or say it differently…": "Eller sig det anderledes…",
+  "What do you want to say, in a few words?": "Hvad vil du sige, med få ord?",
+  "send": "send",
+  "never mind": "glem det",
+  "answer": "svar"
 }

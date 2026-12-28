@@ -13,6 +13,13 @@ namespace smewmail
 //   smewmail delete ID@AT… moves threads to HEY's Trash
 //   smewmail all          the newest threads anywhere in HEY, cleared ones too
 //   smewmail costs         what each kind of Claude task has used so far
+//   smewmail draft TOPIC   has Claude write a reply from a few words (on stdin)
+//   smewmail send ID@AT    sends the reply on stdin: {"text","to","cc"}, as shown
+//   smewmail rules         what the owner taught it; `rule` adds one from stdin,
+//                          `forget N` drops one, and both have the mail read again
+//   smewmail around        agents, and what other programs left in things/
+//   smewmail github        pull requests that wait for you, or that you wait for
+//   smewmail go BLOCK      jumps to an agent's pane in Rex
 
 // ---------------------------------------------------------------- from hey
 
@@ -83,6 +90,11 @@ pub struct Verdict {
     pub thing: str
     pub kind: str
     pub sure: bool
+    pub why: str = ""
+    pub waiting: str = ""
+    pub answers: Vec<str> = []
+    /// Read under older rules: still shown, and read again when there's time.
+    pub stale: bool = false
 }
 
 @derive(std.Json)
@@ -359,10 +371,14 @@ pub struct Usage {
     pub output_tokens: u64 = 0
 }
 
+/// What Claude answers: verdicts when it sorts, text when it writes.
+@derive(std.Json)
+pub struct Said { pub verdicts: Vec<Verdict> = [], pub text: str = "" }
+
 @derive(std.Json)
 pub struct ClaudeAnswer {
     pub is_error: bool
-    pub structured_output: Option<Verdicts>
+    pub structured_output: Option<Said>
     pub usage: Option<Usage>
     pub total_cost_usd: Option<f64>
     pub duration_ms: Option<u64>
@@ -426,7 +442,7 @@ pub fn merge(mut l: Listing, known: Verdicts) {
         for v in known.verdicts {
             if v.topic == l.items[i].topic && v.at == l.items[i].at {
                 l.items[i].verdict = .Some(v.clone())
-                found = true
+                found = !v.stale
             }
         }
         if !found { left += 1 }
@@ -440,6 +456,8 @@ pub fn merge(mut l: Listing, known: Verdicts) {
 pub fn settle(answer: Verdicts, topic: u64, at: str, title: str) -> Verdict {
     for v in answer.verdicts {
         if v.topic == topic {
+            let answers: Vec<str> = []
+            for a in v.answers { if answers.len() < 3 && a.len() <= 60 && !line(a).is_empty() { answers.push(line(a)) } }
             return Verdict {
                 topic: topic
                 at: at.clone()
@@ -450,6 +468,9 @@ pub fn settle(answer: Verdicts, topic: u64, at: str, title: str) -> Verdict {
                 thing: line(v.thing)
                 kind: line(v.kind)
                 sure: v.sure
+                why: line(v.why)
+                waiting: line(v.waiting)
+                answers: answers
             }
         }
     }
@@ -496,13 +517,14 @@ fn run(program: str, words: [str]) -> str needs { std.sys.Process } fails { std.
 
 pub struct Unsorted { why: str }
 
-/// The one place that calls Claude, through Claude Code and its sign-in.
-fn claude(prompt: str, model: str) -> ClaudeAnswer needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.json.Bad, Unsorted } {
+/// The one place that calls Claude, through Claude Code and its sign-in. `task`
+/// names the two files beside this program that say what to do and answer.
+fn claude(task: str, prompt: str, model: str) -> ClaudeAnswer needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.json.Bad, Unsorted } {
     let own = std.sys.Process.self_path()?
     let here = std.path.parent(own) ?? "."
-    let rules = std.sys.Fs.read_text("${here}/sorter.txt") ?? ""
-    let shape = std.sys.Fs.read_text("${here}/sorter.json") ?? ""
-    if rules.is_empty() || shape.is_empty() { fail Unsorted { why: "sorter.txt or sorter.json is missing" } }
+    let rules = std.sys.Fs.read_text("${here}/${task}.txt") ?? ""
+    let shape = std.sys.Fs.read_text("${here}/${task}.json") ?? ""
+    if rules.is_empty() || shape.is_empty() { fail Unsorted { why: "${task}.txt or ${task}.json is missing" } }
     let cmd = std.sys.command("claude")
     for w in ["-p", "--model", model.clone(), "--effort", "medium", "--tools", "", "--safe-mode", "--strict-mcp-config",
         "--disable-slash-commands", "--no-session-persistence", "--output-format", "json", "--system-prompt", rules, "--json-schema", shape] {
@@ -608,6 +630,28 @@ pub fn everything(answer: TopicsAnswer) -> Listing {
     Listing { items: items }
 }
 
+/// What Claude used, added to what's known. It never says what the mail was.
+fn note_run(task: str, with: str, threads: u64, answer: ClaudeAnswer, ok: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let use = answer.usage ?? Usage {}
+    let past = past_runs()
+    past.runs.push(Run {
+        at: line(run("date", ["-u", "+%Y-%m-%dT%H:%M:%SZ"])?)
+        task: task.clone()
+        model: with.clone()
+        threads: threads
+        tokens_in: use.input_tokens + use.cache_creation_input_tokens + use.cache_read_input_tokens
+        tokens_out: use.output_tokens
+        usd: answer.total_cost_usd ?? 0.0
+        ms: answer.duration_ms ?? 0
+        ok: ok
+    })
+    keep("runs.json", std.json.encode(past))?
+}
+
+fn today() -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } { line(run("date", ["+%A %Y-%m-%d %H:%M"])?) }
+
+fn owner() -> str needs { std.sys.Process } { line(run("hey", ["account", "list", "--jq", ".data[].name"]) ?? "") }
+
 fn read(topic: str) -> Thread needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad } {
     thread(std.json.decode<ThreadAnswer>(hey(["thread", "read", topic.clone(), "--json", "--allow-partial"])?)?)
 }
@@ -625,7 +669,10 @@ fn sort_some() -> Listing needs { std.sys.Env, std.sys.Fs, std.sys.Process } fai
     let after: Vec<Verdict> = []
     for it in l.items {
         match it.verdict {
-            .Some(v) => {
+            .Some(v) => if v.stale && asks.len() < BATCH {
+                let (parts, cut) = newest(read("${it.topic}")?, ROOM)
+                asks.push(Ask { topic: it.topic, title: it.title.clone(), cut: cut, parts: parts })
+            } else {
                 if !v.thing.is_empty() && v.status != "quiet" { known.push(Known { thing: v.thing.clone(), what: v.what.clone(), status: v.status.clone() }) }
                 after.push(v.clone())
             }
@@ -635,32 +682,20 @@ fn sort_some() -> Listing needs { std.sys.Env, std.sys.Fs, std.sys.Process } fai
             }
         }
     }
-    let today = line(run("date", ["+%A %Y-%m-%d %H:%M"])?)
-    let owner = line(run("hey", ["account", "list", "--jq", ".data[].name"]) ?? "")
-    let prompt = "Now: ${today}\nThe owner's mail accounts: ${owner}\nKnown things: ${std.json.encode(known)}\nThreads:\n${std.json.encode(asks)}\n"
+    let own = ""
+    for r in rules().rules { own = "${own}- ${r}\n" }
+    if own.is_empty() { own = "none\n" }
+    let prompt = "Now: ${today()?}\nThe owner's mail accounts: ${owner()}\nThe owner's rules:\n${own}Known things: ${std.json.encode(known)}\nThreads:\n${std.json.encode(asks)}\n"
 
     let with = model()
-    let stamp = line(run("date", ["-u", "+%Y-%m-%dT%H:%M:%SZ"])?)
-    let answer = claude(prompt, with)?
-    let use = answer.usage ?? Usage {}
+    let answer = claude("sorter", prompt, with)?
     let good = !answer.is_error && answer.structured_output is .Some(_)
-    let past = past_runs()
-    past.runs.push(Run {
-        at: stamp
-        task: "sort"
-        model: with
-        threads: asks.len()
-        tokens_in: use.input_tokens + use.cache_creation_input_tokens + use.cache_read_input_tokens
-        tokens_out: use.output_tokens
-        usd: answer.total_cost_usd ?? 0.0
-        ms: answer.duration_ms ?? 0
-        ok: good
-    })
-    keep("runs.json", std.json.encode(past))?
+    note_run("sort", with, asks.len(), answer, good)?
     if !good { fail Unsorted { why: "Claude gave no verdicts" } }
 
     let none: Vec<Verdict> = []
-    let said = answer.structured_output ?? Verdicts { verdicts: none }
+    let all = answer.structured_output ?? Said { verdicts: none }
+    let said = Verdicts { verdicts: all.verdicts.clone() }
     for a in asks {
         for it in l.items { if it.topic == a.topic { after.push(settle(said, it.topic, it.at, it.title)) } }
     }
@@ -692,28 +727,310 @@ pub fn unchanged(l: Listing, asked: [str]) -> Acted {
     Acted { done: done, kept: kept }
 }
 
+fn clear(marks: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let p = past()
+    for m in marks { p.cleared.push(m.clone()) }
+    let _ = run("mkdir", ["-p", "-m", "700", state_dir()])?
+    keep("past.json", std.json.encode(p))?
+}
+
 fn act(verb: str, asked: [str]) -> Acted needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad } {
-    let acted = unchanged(imbox()?, asked)
+    let mail: Vec<str> = []
+    let others: Vec<str> = []
+    for a in asked { if a.starts_with("x:") { others.push(a.clone()) } else { mail.push(a.clone()) } }
+    // What isn't mail is only taken off the list, here.
+    if others.len() > 0 && verb == "seen" { clear(others)? }
+    if mail.len() == 0 { return Acted { done: [], kept: [] } }
+    let acted = unchanged(imbox()?, mail)
     if acted.done.len() > 0 {
         let cmd = std.sys.command("hey")
         std.sys.arg(mut cmd, verb)
         for id in acted.done { std.sys.arg(mut cmd, "${id}") }
         let _ = std.sys.Process.run(cmd)?
         if verb == "seen" {
-            let p = past()
-            for a in asked {
-                let changed = false
-                for k in acted.kept { if k == a { changed = true } }
-                if !changed { p.cleared.push(a.clone()) }
-            }
-            let _ = run("mkdir", ["-p", "-m", "700", state_dir()])?
-            keep("past.json", std.json.encode(p))?
+            let gone: Vec<str> = []
+            for a in mail { if !acted.kept.contains(a) { gone.push(a.clone()) } }
+            clear(gone)?
         }
     }
     acted
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad, Unsorted } {
+// ----------------------------------------------------------------- writing
+
+/// Everything on stdin: what a person wrote doesn't go in arguments.
+fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Stdio.read_all_bytes(200000)?.to_str()?
+}
+
+@derive(std.Json)
+pub struct Envelope { pub subject: Option<str>, pub from: Option<Contact>, pub to: Option<Vec<str>>, pub cc: Option<Vec<str>> }
+
+@derive(std.Json)
+pub struct EnvelopeAnswer { pub ok: bool, pub data: Envelope }
+
+/// A reply before it's sent. `to` and `cc` are as HEY would address it.
+@derive(std.Json)
+pub struct Draft { pub text: str, pub subject: str = "", pub from: str = "", pub to: Vec<str>, pub cc: Vec<str> = [] }
+
+/// The address in "Ann <ann@example.com>", or the text itself.
+pub fn address(s: str) -> str {
+    let start: u64 = 0
+    let end = s.len()
+    for i in 0..s.len() {
+        if s.byte(i) == 60 { start = i + 1 }
+        if s.byte(i) == 62 && i > start { end = i }
+    }
+    s[start..end].trim()
+}
+
+/// One plain address: what could be read as two, or as a flag, isn't.
+pub fn plain_address(s: str) -> bool {
+    let at: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b <= 32 || b == 44 || b == 59 || b == 60 || b == 62 || b == 34 { return false }
+        if b == 64 { at += 1 }
+    }
+    at == 1 && !s.starts_with("-") && !s.starts_with("@") && !s.ends_with("@")
+}
+
+fn draft(topic: str, words: str) -> Draft needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad, Unsorted } {
+    let envelope = std.json.decode<EnvelopeAnswer>(hey(["reply", topic.clone(), "--dry-run", "--json"])?)?.data
+    let (parts, cut) = newest(read(topic)?, ROOM * 2)
+    let sender = envelope.from ?? Contact { name: .None, email_address: .None, contactable_type: .None }
+    let ask = Ask { topic: 0, title: line(envelope.subject ?? ""), cut: cut, parts: parts }
+    let prompt = "Now: ${today()?}\nThe owner: ${line(sender.name ?? "")}, ${line(sender.email_address ?? "")}\nThe owner's words: ${lines(words)}\nThe thread:\n${std.json.encode(ask)}\n"
+    let _ = run("mkdir", ["-p", "-m", "700", state_dir()])?
+    let with = model()
+    let answer = claude("writer", prompt, with)?
+    let none: Vec<Verdict> = []
+    let said = answer.structured_output ?? Said { verdicts: none }
+    let good = !answer.is_error && !said.text.is_empty()
+    std.sys.Fs.with_lock("${state_dir()}/lock", .Exclusive, { => note_run("draft", with, 1, answer, good)? })?
+    if !good { fail Unsorted { why: "Claude wrote nothing" } }
+    let to: Vec<str> = []
+    for a in envelope.to ?? [] { to.push(line(a)) }
+    let cc: Vec<str> = []
+    for a in envelope.cc ?? [] { cc.push(line(a)) }
+    Draft { text: lines(said.text), subject: line(envelope.subject ?? ""), from: line(sender.email_address ?? ""), to: to, cc: cc }
+}
+
+/// Sends exactly what was shown, to exactly whom was shown. A thread with news
+/// since then is left alone. SMEW_ONLY_TO is for tests: nobody else gets mail.
+fn send(mark: str, d: Draft) -> Acted needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad, Unsorted } {
+    if d.text.trim().is_empty() || d.to.len() + d.cc.len() == 0 { fail Unsorted { why: "nothing to send, or nobody to send it to" } }
+    let only = std.sys.Env.var("SMEW_ONLY_TO") ?? ""
+    let l = imbox()?
+    let acted = unchanged(l, [mark.clone()])
+    if acted.done.len() == 0 { return acted }
+    let topic: u64 = 0
+    for it in l.items { if it.id == acted.done[0] { topic = it.topic } }
+    let words: Vec<str> = ["reply", "${topic}", "--replace-recipients", "--json", "--message=${d.text}"]
+    for a in d.to {
+        let to = address(a)
+        if !plain_address(to) || (!only.is_empty() && to != only) { fail Unsorted { why: "won't send to ${to}" } }
+        words.push("--to=${to}")
+    }
+    for a in d.cc {
+        let cc = address(a)
+        if !plain_address(cc) || (!only.is_empty() && cc != only) { fail Unsorted { why: "won't send to ${cc}" } }
+        words.push("--cc=${cc}")
+    }
+    let _ = hey(words)?
+    acted
+}
+
+// ------------------------------------------------------------- the owner's rules
+
+@derive(std.Json)
+pub struct Rules { pub rules: Vec<str> }
+
+fn rules() -> Rules needs { std.sys.Env, std.sys.Fs } {
+    let none: Vec<str> = []
+    std.json.decode<Rules>(std.sys.Fs.read_text("${state_dir()}/rules.json") ?? "") ?? Rules { rules: none }
+}
+
+/// New rules are for all the mail on the list, so it's read again.
+fn learn(r: Rules) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let _ = run("mkdir", ["-p", "-m", "700", state_dir()])?
+    std.sys.Fs.with_lock("${state_dir()}/lock", .Exclusive, { =>
+        keep("rules.json", std.json.encode(r))?
+        let v = recall()
+        for i in 0..v.verdicts.len() { v.verdicts[i].stale = true }
+        keep("verdicts.json", std.json.encode(v))?
+    })?
+}
+
+// ------------------------------------------------------ things that aren't mail
+
+/// A thing from anywhere: an agent, a pull request, or a file another program
+/// left in ~/.local/state/smew/things. `state` is needs, trouble, moving or done.
+@derive(std.Json)
+pub struct Other {
+    pub id: str = ""
+    pub source: str = ""
+    pub state: str
+    pub title: str
+    pub detail: str = ""
+    pub when: str = ""
+    pub at: str = ""
+    pub who: str = ""
+    pub why: str = ""
+    pub url: str = ""
+    pub block: str = ""
+}
+
+@derive(std.Json)
+pub struct Others { pub things: Vec<Other> }
+
+@derive(std.Json)
+pub struct Agent {
+    pub session_id: Option<str>
+    pub cwd: Option<str>
+    pub rex_block: Option<str>
+    pub state: Option<str>
+    pub activity: Option<str>
+    pub prompt: Option<str>
+    pub updated: Option<str>
+}
+
+pub fn short(s: str, most: u64) -> str {
+    let t = line(s)
+    if t.len() <= most { return t }
+    let end = most
+    while end > 0 && !t.is_char_boundary(end) { end -= 1 }
+    "${t[0..end]}…"
+}
+
+pub fn block_id(s: str) -> bool {
+    if !s.starts_with("block:") || s.len() > 60 { return false }
+    for i in 6..s.len() {
+        let b = s.byte(i)
+        if !((b >= 48 && b <= 57) || (b >= 97 && b <= 122) || b == 45) { return false }
+    }
+    s.len() > 6
+}
+
+pub fn agent(a: Agent) -> Option<Other> {
+    let state = match a.state ?? "" { "waiting" => "needs", "error" => "trouble", "working" => "moving", "idle" => "done", _ => "" }
+    if state.is_empty() { return .None }
+    let place = std.path.file_name(a.cwd ?? "") ?? "an agent"
+    let title = if state == "needs" { "Claude needs you in ${line(place)}" } else if state == "trouble" { "Claude hit trouble in ${line(place)}" } else if state == "done" { "Claude finished in ${line(place)}" } else { "Claude is working in ${line(place)}" }
+    let block = line(a.rex_block ?? "")
+    .Some(Other {
+        id: "x:agent-${line(a.session_id ?? "")}"
+        source: "agent"
+        state: state
+        title: title
+        detail: short(if (a.activity ?? "").is_empty() { a.prompt ?? "" } else { a.activity ?? "" }, 100)
+        at: line(a.updated ?? "")
+        who: "Claude Code"
+        why: "The agent reports this itself"
+        block: if block_id(block) { block.clone() } else { "" }
+    })
+}
+
+/// What another program left, made safe to show.
+pub fn left_here(name: str, t: Other) -> Option<Other> {
+    let known = t.state == "needs" || t.state == "trouble" || t.state == "moving" || t.state == "done"
+    if !known || line(t.title).is_empty() { return .None }
+    .Some(Other {
+        id: "x:file-${line(name)}"
+        source: "file"
+        state: t.state.clone()
+        title: short(t.title, 80)
+        detail: short(t.detail, 160)
+        when: short(t.when, 20)
+        at: line(t.at)
+        who: short(t.who, 40)
+        why: if t.why.is_empty() { "Another program put it here" } else { short(t.why, 120) }
+        url: if t.url.starts_with("https://") { line(t.url) } else { "" }
+    })
+}
+
+fn json_files(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    let none: Vec<std.sys.DirEntry> = []
+    for e in std.sys.Fs.list(dir) ?? none { if e.name.ends_with(".json") { names.push(e.name.clone()) } }
+    names.sort()
+    names
+}
+
+/// Without the things that were cleared as they are now.
+fn uncleared(all: Vec<Other>) -> Others needs { std.sys.Env, std.sys.Fs } {
+    let gone = past().cleared
+    let things: Vec<Other> = []
+    for t in all { if !gone.contains("${t.id}@${t.at}") { things.push(t.clone()) } }
+    Others { things: things }
+}
+
+fn around() -> Others needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? "."
+    let all: Vec<Other> = []
+    let agents = "${home}/.local/state/agentpad/agents"
+    for name in json_files(agents) {
+        let none = Agent { session_id: .None, cwd: .None, rex_block: .None, state: .None, activity: .None, prompt: .None, updated: .None }
+        let a = std.json.decode<Agent>(std.sys.Fs.read_text("${agents}/${name}") ?? "") ?? none
+        if agent(a) is .Some(t) { all.push(t) }
+    }
+    let things = "${state_dir()}/things"
+    for name in json_files(things) {
+        let o = std.json.decode<Other>(std.sys.Fs.read_text("${things}/${name}") ?? "") ?? Other { state: "", title: "" }
+        if left_here(name, o) is .Some(t) { all.push(t) }
+    }
+    uncleared(all)
+}
+
+@derive(std.Json)
+pub struct Pull {
+    pub mine: bool, pub title: str, pub number: u64, pub url: str, pub at: str, pub repo: str, pub who: str
+    pub draft: bool, pub review: Option<str>, pub checks: Option<str>, pub mergeable: Option<str>
+}
+
+@derive(std.Json)
+pub struct Pulls { pub pulls: Vec<Pull> }
+
+pub fn pull(p: Pull) -> Other {
+    let checks = p.checks ?? ""
+    let review = p.review ?? ""
+    let (state, title, why) = if !p.mine {
+        ("needs", "${line(p.who)} wants your review", "Your review was asked for on GitHub")
+    } else if checks == "FAILURE" || checks == "ERROR" {
+        ("trouble", "Checks failed on your pull request", "The checks on its last commit failed")
+    } else if (p.mergeable ?? "") == "CONFLICTING" {
+        ("trouble", "Your pull request has conflicts", "GitHub can't merge it as it is")
+    } else if review == "CHANGES_REQUESTED" {
+        ("needs", "Changes asked for on your pull request", "A reviewer asked for changes")
+    } else if review == "APPROVED" && !p.draft {
+        ("needs", "Your pull request is approved", "It's approved and still open")
+    } else {
+        ("moving", "Your pull request is open", "Nobody has decided on it yet")
+    }
+    Other {
+        id: "x:github-${line(p.repo)}-${p.number}"
+        source: "github"
+        state: state
+        title: title
+        detail: short(p.title, 100)
+        at: line(p.at)
+        who: "${line(p.repo)} #${p.number}"
+        why: why
+        url: if p.url.starts_with("https://github.com/") { line(p.url) } else { "" }
+    }
+}
+
+const PULLS: str = "query($$q:String!){viewer{pullRequests(first:20,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{...p}}} search(query:$$q,type:ISSUE,first:20){nodes{...p}}} fragment p on PullRequest{title number url updatedAt isDraft reviewDecision mergeable author{login} repository{nameWithOwner} commits(last:1){nodes{commit{statusCheckRollup{state}}}}}"
+const PULLS_JQ: str = "def p(m): {mine:m,title,number,url,at:.updatedAt,repo:.repository.nameWithOwner,who:(.author.login//\"\"),draft:.isDraft,review:.reviewDecision,checks:.commits.nodes[0].commit.statusCheckRollup.state,mergeable}; {pulls:([.data.viewer.pullRequests.nodes[]|p(true)]+[.data.search.nodes[]|p(false)])}"
+
+fn github() -> Others needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad } {
+    let text = run("gh", ["api", "graphql", "-f", "query=${PULLS}", "-f", "q=is:open is:pr review-requested:@me", "--jq", PULLS_JQ])?
+    let all: Vec<Other> = []
+    for p in std.json.decode<Pulls>(text)?.pulls { all.push(pull(p)) }
+    uncleared(all)
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad, std.Malformed, Unsorted } {
     let args = std.os.args()
     if args.len() == 1 && args[0] == "all" {
         let answer = std.json.decode<TopicsAnswer>(hey(["thread", "list", "--in", "everything", "--limit", "100", "--json"])?)?
@@ -746,7 +1063,49 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
         std.sys.Stdio.write_out(std.json.encode(read(args[1].clone())?))?
         return 0
     }
-    std.sys.Stdio.eprintln("usage: smewmail list | all | sort | costs | read TOPIC | seen ID@AT… | delete ID@AT…")
+    if args.len() == 2 && args[0] == "draft" && digits(args[1]) {
+        std.sys.Stdio.write_out(std.json.encode(draft(args[1].clone(), stdin_text()?)?))?
+        return 0
+    }
+    if args.len() == 2 && args[0] == "send" {
+        std.sys.Stdio.write_out(std.json.encode(send(args[1].clone(), std.json.decode<Draft>(stdin_text()?)?)?))?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "rules" {
+        std.sys.Stdio.write_out(std.json.encode(rules()))?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "rule" {
+        let r = rules()
+        let said = short(stdin_text()?, 300)
+        if said.is_empty() { return 2 }
+        r.rules.push(said)
+        learn(r)?
+        std.sys.Stdio.write_out(std.json.encode(rules()))?
+        return 0
+    }
+    if args.len() == 2 && args[0] == "forget" && digits(args[1]) {
+        let r = rules()
+        let left: Vec<str> = []
+        for i in 0..r.rules.len() { if "${i}" != args[1] { left.push(r.rules[i].clone()) } }
+        learn(Rules { rules: left })?
+        std.sys.Stdio.write_out(std.json.encode(rules()))?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "around" {
+        std.sys.Stdio.write_out(std.json.encode(around()))?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "github" {
+        std.sys.Stdio.write_out(std.json.encode(github()?))?
+        return 0
+    }
+    if args.len() == 2 && args[0] == "go" && block_id(args[1]) {
+        let _ = run("rex", ["focus", args[1].clone()])?
+        std.sys.Stdio.write_out("{}")?
+        return 0
+    }
+    std.sys.Stdio.eprintln("usage: smewmail list | all | sort | costs | read TOPIC | seen ID@AT… | delete ID@AT… | draft TOPIC | send ID@AT | rules | rule | forget N | around | github | go BLOCK")
     2
 }
 
@@ -825,4 +1184,41 @@ test "what you cleared stays off until there's news, and old seen mail doesn't m
     let text = "{\"ok\":true,\"data\":{\"postings\":[{\"id\":1,\"active_at\":\"2026-05\",\"seen\":true},{\"id\":2,\"active_at\":\"2026-04\",\"seen\":true},{\"id\":3,\"active_at\":\"2026-01\",\"seen\":true},{\"id\":4,\"active_at\":\"2026-01\"}]}}"
     let l = current(listing(std.json.decode<BoxAnswer>(text)?), Past { since: "2026-04", start: [1, 2], cleared: ["1@2026-05", "2@2026-02"] })
     assert l.items.len() == 2 && l.items[0].id == 2 && l.items[1].id == 4
+}
+
+test "addresses" {
+    assert address("Ann <ann@example.com>") == "ann@example.com"
+    assert address("ann@example.com") == "ann@example.com"
+    assert plain_address("ann@example.com")
+    for s in ["", "ann", "-a@example.com", "a@b.com,c@d.com", "a@b@c", "a b@c.com", "@c", "a@"] { assert !plain_address(s) }
+}
+
+test "old verdicts are still read, and stale ones are asked again" {
+    let v = std.json.decode<Verdicts>("{\"verdicts\":[{\"topic\":2,\"at\":\"a\",\"status\":\"done\",\"what\":\"x\",\"detail\":\"\",\"when\":\"\",\"thing\":\"\",\"kind\":\"\",\"sure\":true}]}")?
+    let l = listing(std.json.decode<BoxAnswer>("{\"ok\":true,\"data\":{\"postings\":[{\"id\":1,\"topic_id\":2,\"active_at\":\"a\"}]}}")?)
+    merge(mut l, v)
+    assert l.left == 0
+    v.verdicts[0].stale = true
+    merge(mut l, v)
+    assert l.left == 1 && l.items[0].verdict is .Some(_)
+}
+
+test "what other programs leave is made safe" {
+    assert left_here("a.json", Other { state: "odd", title: "x" }) is .None
+    assert left_here("a.json", Other { state: "needs", title: "" }) is .None
+    if left_here("a.json", Other { state: "needs", title: "Hi\u{1B}", url: "file:///etc/passwd" }) is .Some(t) {
+        assert t.id == "x:file-a.json" && t.title == "Hi" && t.url.is_empty()
+    } else { assert false }
+    assert block_id("block:01a2-b") && !block_id("block:") && !block_id("--help") && !block_id("block:a b")
+}
+
+priv fn a_pull(mine: bool, checks: str, review: str) -> Pull {
+    Pull { mine: mine, title: "T", number: 5, url: "https://github.com/a/b/pull/5", at: "x", repo: "a/b", who: "ann", draft: false, review: .Some(review.clone()), checks: .Some(checks.clone()), mergeable: .None }
+}
+
+test "a pull request's state" {
+    assert pull(a_pull(false, "", "")).state == "needs"
+    assert pull(a_pull(true, "FAILURE", "APPROVED")).state == "trouble"
+    assert pull(a_pull(true, "SUCCESS", "APPROVED")).state == "needs"
+    assert pull(a_pull(true, "", "")).state == "moving"
 }

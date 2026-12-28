@@ -16,12 +16,13 @@ Item {
     readonly property bool thing: row.kind === "thing"
     readonly property bool mail: row.kind === "mail"
     readonly property bool fold: row.kind === "fold"
+    readonly property bool stands: row.holds.length > 0 // a fold in place of a heading
     readonly property bool on: hover.hovered || picked
-    // The more it matters, the more it says. Something done says the rest once
+    // The more it matters, the more it says. Something brief says the rest once
     // it's picked with the keys, not when pointed at, or the list would jump.
-    readonly property bool brief: thing && row.state === "done" && !picked
+    readonly property bool brief: thing && row.brief && !picked
     // What rests is in the text's own color, so that color stays for the rest.
-    readonly property bool calm: fold || mail || heading && look.lookOf(row.state).icon === "○"
+    readonly property bool calm: fold && row.fold !== "access" && !(stands && row.fold !== "quiet") || mail || heading && look.lookOf(row.state).icon === "○"
     readonly property color tone: calm ? theme.foreground : look.toneOf(row.state)
     readonly property int size: look.textSize
 
@@ -31,8 +32,10 @@ Item {
 
     signal opened()
     signal decided(string verb)
+    signal answered(string words) // none: the owner says it in their own
+    signal asked() // why it's here
 
-    implicitHeight: heading ? Math.round(size * 2.9) : card.height
+    implicitHeight: heading ? Math.round(size * 2.9) : card.height + (stands ? Math.round(size * 0.9) : 0)
 
     HoverHandler { id: hover }
 
@@ -41,8 +44,8 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.leftMargin: root.row.inside ? root.size * 2 : 0
-        anchors.top: root.heading ? undefined : parent.top
-        anchors.bottom: root.heading ? parent.bottom : undefined
+        anchors.top: root.heading || root.stands ? undefined : parent.top
+        anchors.bottom: root.heading || root.stands ? parent.bottom : undefined
         height: words.height + Math.round(root.size * 0.3)
 
         // A click anywhere but on an action, which lies above this, opens it.
@@ -97,6 +100,7 @@ Item {
             horizontalAlignment: Text.AlignLeft
             text: root.fold ? (root.row.open ? "▾" : root.look.rightToLeft ? "◂" : "▸") : root.look.iconOf(root.row.state)
             color: root.on ? root.look.plumage.chip : root.tone
+            font.family: defaultFamily // the shapes differ in size between fonts
             font.pixelSize: root.size
         }
 
@@ -156,7 +160,7 @@ Item {
             Label {
                 width: parent.width
                 visible: text !== "" && !root.brief
-                text: root.fold ? (root.row.open ? "" : root.row.fold === "new" ? root.look.newNote : root.look.sendersOf(root.row)) : root.row.detail
+                text: root.fold ? root.look.foldNote(root.row) : root.look.detailOf(root.row)
                 textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignLeft
                 wrapMode: Text.Wrap
@@ -168,13 +172,50 @@ Item {
             }
             Label {
                 width: parent.width
-                visible: root.thing && !(root.brief && !root.row.unsure) || root.mail
+                visible: root.thing && !(root.brief && !(root.row.unsure && root.row.state === "done")) || root.mail
                 text: root.row.unsure && root.row.state !== "unknown" ? qsTr("%1 · not sure").arg(root.look.sendersOf(root.row)) : root.look.sendersOf(root.row)
                 textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignLeft
                 elide: Text.ElideRight
                 color: root.look.dim
                 font.pixelSize: root.size
+            }
+            // A question comes with its answers. They write a reply to look at;
+            // none of them sends anything by itself.
+            Flow {
+                objectName: "answers"
+                width: parent.width
+                topPadding: Math.round(root.size * 0.3)
+                bottomPadding: Math.round(root.size * 0.4)
+                spacing: Math.round(root.size * 0.6)
+                visible: root.thing && (root.row.answers.length > 0 || root.row.chase !== "")
+                Repeater {
+                    model: root.thing ? root.row.answers : []
+                    delegate: Chip {
+                        required property string modelData
+                        required property int index
+                        objectName: "answer:" + index
+                        text: modelData
+                        tone: root.tone
+                        font.pixelSize: root.size
+                        onClicked: root.answered(modelData)
+                    }
+                }
+                Chip {
+                    objectName: "nudge"
+                    visible: root.row.chase !== ""
+                    text: qsTr("nudge %1").arg(root.row.chase)
+                    tone: root.tone
+                    font.pixelSize: root.size
+                    onClicked: root.answered("nudge")
+                }
+                Chip {
+                    objectName: "ownWords"
+                    text: qsTr("say it myself…")
+                    tone: root.look.dim
+                    font.pixelSize: root.size
+                    onClicked: root.answered("")
+                }
             }
         }
 
@@ -187,6 +228,13 @@ Item {
             y: words.y - Math.round(root.size * 0.25)
 
             WordButton {
+                objectName: "whyAction"
+                visible: root.thing && root.row.why !== ""
+                text: qsTr("why")
+                font.pixelSize: root.size
+                onClicked: root.asked()
+            }
+            WordButton {
                 objectName: "openAction"
                 visible: !root.heading
                 text: root.row.kind !== "fold" ? qsTr("open") : root.row.open ? qsTr("close") : qsTr("open")
@@ -196,13 +244,13 @@ Item {
             WordButton {
                 objectName: "seenAction"
                 visible: root.row.canClear
-                text: root.heading ? qsTr("all seen") : qsTr("seen")
+                text: root.heading || root.stands ? qsTr("all seen") : root.row.mine ? qsTr("it was me") : qsTr("seen")
                 font.pixelSize: root.size
                 onClicked: root.decided("seen")
             }
             WordButton {
                 objectName: "deleteAction"
-                visible: root.row.canClear
+                visible: root.row.canClear && root.row.canDelete
                 text: root.look.deleteWords(root.row)
                 font.pixelSize: root.size
                 onClicked: root.decided("delete")
