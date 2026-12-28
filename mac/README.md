@@ -23,6 +23,6 @@ sending is never a swipe.
 ## A picture without anybody there
 
     SMEW_LOOK=out.png SMEW_LOOK_SIZE=760x880 \
-      SMEW_LOOK_DO="point:thing:cabin hold:330" build/Smew.app/Contents/MacOS/Smew
+      SMEW_LOOK_DO="point:thing:cabin hold:850" build/Smew.app/Contents/MacOS/Smew
 
-`hold` stops mid-swipe, `swipe` lets go, and anything else is a key.
+`hold` stops mid-swipe, `swipe` lets go, `flick` is fast, and anything else is a key.

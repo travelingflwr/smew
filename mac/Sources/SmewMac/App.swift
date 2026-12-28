@@ -80,9 +80,16 @@ import SwiftUI
         if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
             desk.swipeEnded(cancelled: event.phase.contains(.cancelled))
         } else {
-            desk.swipeMoved(by: x)
+            desk.swipeMoved(by: Self.calm(x))
         }
         return true
+    }
+
+    /// macOS makes a fast swipe go much further than the fingers did, which runs past
+    /// the words. Here a row moves less than half as far, and speed only counts so much.
+    private static func calm(_ x: CGFloat) -> CGFloat {
+        let (share, most) = (0.4, 9.0)
+        return most * tanh(x * share / most)
     }
 
     private func pressed(_ event: NSEvent) -> Bool {
