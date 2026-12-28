@@ -1,11 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <!-- A drake smew afloat: white, with a bandit's mask, a black nape and a line down its side. -->
-  <rect width="64" height="64" rx="14" fill="#2f6f86"/>
-  <path d="M4 44 C5 36 12 35 18 37 C24 39 29 38 30 32 C30 29 29 28 27 27 L23 24 C24 21 26 19 29 18 C32 12 38 10 43 12 C49 14 51 19 50 24 C49 29 46 31 45 35 C45 38 48 40 48 45 C48 51 43 54 36 54 H18 C10 54 5 51 4 44Z" fill="#f7f9fa"/>
-  <path d="M4 44 C5 36 12 35 18 37 C24 39 29 39 33 42 C27 46 12 45 4 44Z" fill="#15181c"/>
-  <path d="M23 24 C27 23 31 25 32 30 C31 28 29 28 27 27Z" fill="#15181c"/>
-  <path d="M49 19 L60 23 C60 25.500 56 26.500 49.500 26Z" fill="#8b99a3"/>
-  <path d="M50.200 20 C48 15.500 43 15 40 17.500 C37.500 20 38.500 24 42 25 C45 25.800 48 26 49.800 25Z" fill="#15181c"/>
-  <circle cx="44" cy="20" r="1.500" fill="#f7f9fa"/>
-  <path d="M0 50 Q8 46.500 16 50 T32 50 T48 50 T64 50 A14 14 0 0 1 50 64 H14 A14 14 0 0 1 0 50Z" fill="#1f5062"/>
+  <!-- A drake smew afloat, in Smew's own colors: the dark of the window, the cream of its text, and its rainbow for water. -->
+  <rect width="64" height="64" rx="14" fill="#1c2026"/>
+  <path d="M4 44 C5 36 12 35 18 37 C24 39 29 38 30 32 C30 29 29 28 27 27 L23 24 C24 21 26 19 29 18 C32 12 38 10 43 12 C49 14 51 19 50 24 C49 29 46 31 45 35 C45 38 48 40 48 45 C48 51 43 54 36 54 H18 C10 54 5 51 4 44Z" fill="#f4e5d3"/>
+  <path d="M4 44 C5 36 12 35 18 37 C24 39 29 39 33 42 C27 46 12 45 4 44Z" fill="#55aaa6"/>
+  <path d="M23 24 C27 23 31 25 32 30 C31 28 29 28 27 27Z" fill="#55aaa6"/>
+  <path d="M49 19 L60 23 C60 25.500 56 26.500 49.500 26Z" fill="#d7a84d"/>
+  <path d="M50.200 20 C48 15.500 43 15 40 17.500 C37.500 20 38.500 24 42 25 C45 25.800 48 26 49.800 25Z" fill="#1c2026"/>
+  <circle cx="44" cy="20" r="1.500" fill="#f4e5d3"/>
+  <!-- The water, a color at a time. Each piece runs under the next, so no seam shows. -->
+  <path d="M0 50 Q8 46.5 16 50 Q24 53.5 32 50 Q40 46.5 48 50 Q56 53.5 64 50 A14 14 0 0 1 50 64 H14 A14 14 0 0 1 0 50Z" fill="#d6674f"/>
+  <path d="M10.667 48.444 Q13.333 48.833 16 50 Q24 53.5 32 50 Q40 46.5 48 50 Q56 53.5 64 50 A14 14 0 0 1 50 64 H14 A14 14 0 0 1 10.667 63.597Z" fill="#d7a84d"/>
+  <path d="M21.333 51.556 Q26.667 52.333 32 50 Q40 46.5 48 50 Q56 53.5 64 50 A14 14 0 0 1 50 64 H21.333Z" fill="#88a870"/>
+  <path d="M32 50 Q40 46.5 48 50 Q56 53.5 64 50 A14 14 0 0 1 50 64 H32Z" fill="#55aaa6"/>
+  <path d="M42.667 48.444 Q45.333 48.833 48 50 Q56 53.5 64 50 A14 14 0 0 1 50 64 H42.667Z" fill="#718fc6"/>
+  <path d="M53.333 51.556 Q58.667 52.333 64 50 A14 14 0 0 1 53.333 63.597Z" fill="#b77d96"/>
 </svg>

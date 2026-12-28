@@ -2,8 +2,9 @@ import QtQuick
 import QtQuick.Controls
 
 // One row of the list: a heading, a thing and its state, a fold of small
-// matters, or a single email. What can be done with it shows while it's
-// pointed at, over the date, so nothing moves.
+// matters, or a single email. It's drawn like the pane in Rex: a thin round
+// bracket holds the lines of a thing together, and a pill marks what's pointed
+// at. What can be done with it shows over the date, so nothing moves.
 Item {
     id: root
 
@@ -14,10 +15,15 @@ Item {
     readonly property bool heading: row.kind === "heading"
     readonly property bool thing: row.kind === "thing"
     readonly property bool mail: row.kind === "mail"
+    readonly property bool fold: row.kind === "fold"
     readonly property bool on: hover.hovered || picked
-    readonly property color tone: look.toneOf(row.state)
+    // The more it matters, the more it says. Something done says the rest once
+    // it's picked with the keys, not when pointed at, or the list would jump.
+    readonly property bool brief: thing && row.state === "done" && !picked
+    // What rests is in the text's own color, so that color stays for the rest.
+    readonly property bool calm: fold || mail || heading && look.lookOf(row.state).icon === "○"
+    readonly property color tone: calm ? theme.foreground : look.toneOf(row.state)
     readonly property int size: look.textSize
-    readonly property color surface: on && !heading ? look.raised : theme.background
 
     Accessible.role: heading ? Accessible.Heading : Accessible.Button
     Accessible.name: look.titleOf(row)
@@ -26,20 +32,18 @@ Item {
     signal opened()
     signal decided(string verb)
 
-    implicitHeight: heading ? Math.round(size * 3.2) : card.height + Math.round(size * (mail ? 0.1 : 0.5))
+    implicitHeight: heading ? Math.round(size * 2.9) : card.height
 
     HoverHandler { id: hover }
 
-    Rectangle {
+    Item {
         id: card
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.leftMargin: root.row.inside ? root.size * 2 : 0
         anchors.top: root.heading ? undefined : parent.top
         anchors.bottom: root.heading ? parent.bottom : undefined
-        height: words.height + Math.round(root.size * (root.heading ? 0.5 : root.mail ? 0.7 : 1.1))
-        radius: theme.radius
-        color: root.surface
+        height: words.height + Math.round(root.size * 0.3)
 
         // A click anywhere but on an action, which lies above this, opens it.
         MouseArea {
@@ -48,34 +52,62 @@ Item {
             onClicked: root.opened()
         }
 
-        // The state, as a rule down the side: thick for a thing, hairline for the rest.
-        Rectangle {
-            visible: !root.heading
+        // The bracket: the near side of a round box, from the middle of the first
+        // line to the middle of the last.
+        Item {
+            objectName: "bracket"
+            visible: (root.thing || root.fold) && words.height > title.height * 1.5
             anchors.left: parent.left
-            width: root.thing ? 3 : 1
-            height: parent.height
-            color: root.thing ? root.tone : Qt.alpha(root.tone, 0.45)
+            anchors.leftMargin: Math.round(root.size * 0.2)
+            width: Math.round(root.size * 0.5)
+            y: words.y + Math.round(title.height / 2)
+            height: words.height - title.height
+            clip: true
+            Rectangle {
+                anchors.left: parent.left
+                width: parent.width * 3
+                height: parent.height
+                radius: Math.round(root.size * 0.4)
+                color: "transparent"
+                border.color: root.tone
+                border.width: 1
+            }
+        }
+
+        // A fill behind the icon and the title.
+        Rectangle {
+            objectName: "pill"
+            visible: root.on && !root.heading
+            anchors.left: root.mail ? words.left : icon.left
+            anchors.leftMargin: -Math.round(root.size * 0.5)
+            y: words.y
+            width: (root.mail ? 0 : icon.width) + title.width + root.size
+            height: title.height
+            radius: height / 2
+            color: root.tone
         }
 
         Label {
             id: icon
-            visible: root.thing || root.row.kind === "fold"
-            x: root.look.rightToLeft ? parent.width - width - root.size : root.size
+            visible: root.thing || root.fold
+            anchors.left: parent.left
+            anchors.leftMargin: Math.round(root.size * 1.2)
             y: words.y
             width: Math.round(root.size * 1.4)
-            text: root.row.kind === "fold" ? (root.row.open ? "▾" : root.look.rightToLeft ? "◂" : "▸") : root.look.iconOf(root.row.state)
-            color: root.tone
+            horizontalAlignment: Text.AlignLeft
+            text: root.fold ? (root.row.open ? "▾" : root.look.rightToLeft ? "◂" : "▸") : root.look.iconOf(root.row.state)
+            color: root.on ? root.look.plumage.chip : root.tone
             font.pixelSize: root.size
         }
 
         Column {
             id: words
-            anchors.left: parent.left
+            anchors.left: root.heading ? parent.left : icon.right
             anchors.right: parent.right
-            anchors.leftMargin: root.heading ? Math.round(root.size * 0.4) : root.size + (root.mail ? 0 : icon.width)
-            anchors.rightMargin: root.size
+            anchors.leftMargin: root.heading ? Math.round(root.size * 0.4) : 0
+            anchors.rightMargin: Math.round(root.size * 0.6)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Math.round(root.size * 0.25)
+            spacing: Math.round(root.size * 0.1)
 
             Item {
                 width: parent.width
@@ -86,24 +118,32 @@ Item {
                     objectName: "title"
                     anchors.left: parent.left
                     width: Math.min(implicitWidth, parent.width - (root.on ? actions.width : when.width) - root.size)
-                    text: root.look.titleOf(root.row)
+                    text: root.heading ? root.look.headings[root.row.state] : (root.thing && root.row.unseen ? "• " : "") + root.look.titleOf(root.row)
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    color: root.heading ? root.tone : theme.foreground
+                    color: root.heading ? root.tone : root.on ? root.look.plumage.chip : theme.foreground
                     font.pixelSize: root.size
-                    font.bold: root.heading || root.thing && root.row.state !== "done" || root.row.unseen
+                    font.bold: !root.mail || root.row.unseen
+                }
+                Label {
+                    visible: root.heading
+                    anchors.left: title.right
+                    anchors.leftMargin: root.size
+                    text: root.heading ? root.row.count.toLocaleString(Qt.locale(), 'f', 0) : ""
+                    color: root.look.dim
+                    font.pixelSize: root.size
                 }
                 Label {
                     id: when
                     anchors.right: parent.right
-                    visible: !root.on || root.heading && !actions.visible
-                    text: root.heading ? "" : root.row.when || root.look.ago(root.row.at)
+                    visible: !root.on
+                    text: root.heading || root.fold ? "" : root.row.when || root.look.ago(root.row.at)
                     textFormat: Text.PlainText
                     // A fill means "you", so only what wants a person gets one.
                     readonly property bool pill: root.thing && text !== "" && root.look.lookOf(root.row.state).loud
                     leftPadding: pill ? Math.round(root.size * 0.7) : 0
                     rightPadding: leftPadding
-                    color: pill ? root.look.plumage.chip : root.look.dim
+                    color: pill ? root.look.plumage.chip : root.thing ? root.tone : root.look.dim
                     font.bold: pill
                     background: Rectangle {
                         visible: when.pill
@@ -115,26 +155,26 @@ Item {
             }
             Label {
                 width: parent.width
-                visible: text !== ""
-                text: root.row.kind === "fold" ? (root.row.fold === "new" ? root.look.newNote : root.look.sendersOf(root.row)) : root.row.detail
+                visible: text !== "" && !root.brief
+                text: root.fold ? (root.row.open ? "" : root.row.fold === "new" ? root.look.newNote : root.look.sendersOf(root.row)) : root.row.detail
                 textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignLeft
                 wrapMode: Text.Wrap
                 maximumLineCount: root.thing ? 3 : 1
                 elide: Text.ElideRight
-                color: root.thing ? root.look.soft : root.look.dim
+                color: root.thing && root.on ? root.look.soft : root.look.dim
                 font.italic: root.thing // Claude's words
                 font.pixelSize: root.size
             }
             Label {
                 width: parent.width
-                visible: root.thing || root.mail
+                visible: root.thing && !(root.brief && !root.row.unsure) || root.mail
                 text: root.row.unsure && root.row.state !== "unknown" ? qsTr("%1 · not sure").arg(root.look.sendersOf(root.row)) : root.look.sendersOf(root.row)
                 textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignLeft
                 elide: Text.ElideRight
                 color: root.look.dim
-                font.pixelSize: Math.round(root.size * 0.9)
+                font.pixelSize: root.size
             }
         }
 
@@ -164,7 +204,6 @@ Item {
                 objectName: "deleteAction"
                 visible: root.row.canClear
                 text: root.look.deleteWords(root.row)
-                tone: root.look.toneOf("trouble")
                 font.pixelSize: root.size
                 onClicked: root.decided("delete")
             }

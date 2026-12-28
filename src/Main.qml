@@ -224,7 +224,7 @@ ApplicationWindow {
                     delegate: Rectangle {
                         required property string modelData
                         width: rainbow.width / 6
-                        height: 1
+                        height: 2 // at 1 the colors read as grey
                         color: win.plumage.paint(modelData)
                     }
                 }

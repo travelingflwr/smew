@@ -14,7 +14,7 @@ QtObject {
         error: { icon: "✕", color: "red", loud: true }, // ✖ turns into an emoji here
         done: { icon: "●", color: "green", loud: false },
         working: { icon: "◐", color: "yellow", loud: false },
-        idle: { icon: "○", color: "blue", loud: false }
+        idle: { icon: "○", color: "cyan", loud: false }
     })
     function look(state) { return states[state] || states.idle }
     function paint(name) { return theme.colors[name] || theme.accent }
