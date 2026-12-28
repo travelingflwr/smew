@@ -15,6 +15,8 @@ struct Stop: Equatable, Identifiable {
     var act: Act
     var word: String
     var end: CGFloat = 0
+    /// The words don't all fit beside the row, so they're shown one at a time.
+    var tight = false
     var id: String { word }
 }
 
@@ -27,7 +29,8 @@ public final class Desk {
     struct Swipe: Equatable { var id: String; var x: CGFloat; var gone = false }
 
     public let store: Store
-    public var quit: () -> Void = {}
+    /// Nil where apps aren't quit by hand.
+    public var quit: (() -> Void)?
     /// A small bump under the finger when a swipe reaches another word.
     @ObservationIgnored public var tick: () -> Void = {}
 
@@ -43,14 +46,20 @@ public final class Desk {
 
     private(set) var type: Type { didSet { UserDefaults.standard.set(type.family, forKey: "family"); UserDefaults.standard.set(Double(type.size), forKey: "size") } }
 
-    public init(_ store: Store) {
+    private let normal: CGFloat
+    /// The width of the page. On a narrow one swipes have less room.
+    var width: CGFloat = 0
+    var narrow: Bool { width > 0 && width < 500 }
+
+    public init(_ store: Store, size normal: CGFloat = 11, family usual: String? = nil) {
         self.store = store
+        self.normal = normal
         let size = UserDefaults.standard.double(forKey: "size")
         let family = UserDefaults.standard.string(forKey: "family") ?? ""
-        type = Type(family: Type.families.contains(family) ? family : Type.fallback, size: size >= 6 && size <= 32 ? size : 11)
+        type = Type(family: Type.families.contains(family) ? family : usual ?? Type.fallback, size: size >= 6 && size <= 32 ? size : normal)
     }
 
-    public func resize(_ by: Int) { type.size = by == 0 ? 11 : max(6, min(32, type.size + CGFloat(by))) }
+    public func resize(_ by: Int) { type.size = by == 0 ? normal : max(6, min(32, type.size + CGFloat(by))) }
     func use(_ family: String) { type.family = family }
 
     // --------------------------------------------------------------- acting
@@ -93,7 +102,8 @@ public final class Desk {
                 stops += row.answers.map { Stop(act: .answer($0), word: $0) }
                 if !row.chase.isEmpty { stops.append(Stop(act: .answer("nudge"), word: "nudge \(row.chase)")) }
                 if reading && !row.answerTo.isEmpty { stops.append(Stop(act: .answer(""), word: "answer")) }
-                if !row.why.isEmpty { stops.append(Stop(act: .why, word: "why")) }
+                // Narrow, it's in the menu that a long press opens.
+                if !row.why.isEmpty && !narrow { stops.append(Stop(act: .why, word: "why")) }
             }
         }
         // The first word takes a little more than its width, so a nudge does nothing.
@@ -101,6 +111,15 @@ public final class Desk {
         for i in stops.indices {
             end += type.width(stops[i].word) + type.size * 2.2
             stops[i].end = end
+        }
+        // What a thumb can reach is shared out evenly.
+        let reach = width * 0.78
+        if width > 0, end > reach, stops.count > 1 {
+            let first = min(stops[0].end, 56)
+            for i in stops.indices {
+                stops[i].end = first + (reach - first) * CGFloat(i) / CGFloat(stops.count - 1)
+                stops[i].tight = true
+            }
         }
         return stops
     }
@@ -115,6 +134,13 @@ public final class Desk {
         if stops(id, left: true).isEmpty && stops(id, left: false).isEmpty { return false }
         swipe = Swipe(id: id, x: 0)
         return true
+    }
+    /// How far a row goes for two fingers on a trackpad. The system makes a fast swipe
+    /// go much further than the fingers did, which runs past the words. Here a row
+    /// moves less than half as far, and speed only counts so much.
+    public static func calm(_ x: CGFloat) -> CGFloat {
+        let (share, most) = (0.4, 9.0)
+        return most * tanh(x * share / most)
     }
     public func swipeMoved(by x: CGFloat) {
         guard var now = swipe, !now.gone else { return }
@@ -151,6 +177,12 @@ public final class Desk {
     }
 
     // ----------------------------------------------------------------- keys
+
+    /// Whether there's anything on the page to type in.
+    var writes: Bool {
+        if store.draft != nil { return true }
+        return switch sheet { case .why, .rules: true; default: false }
+    }
 
     func pick(_ by: Int) {
         let can = store.rows.filter { $0.kind != .heading || $0.canClear }.map(\.id)
@@ -195,7 +227,7 @@ public final class Desk {
         case "m": sheet = .menu
         case "f": sheet = .fonts
         case "?": sheet = .keys
-        case "q": quit()
+        case "q" where quit != nil: quit?()
         default: return false
         }
         return true

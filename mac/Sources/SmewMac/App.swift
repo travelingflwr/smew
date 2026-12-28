@@ -15,11 +15,7 @@ import SwiftUI
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {}
-            CommandGroup(after: .toolbar) {
-                Button("Bigger Text") { shell.desk.resize(1) }.keyboardShortcut("+")
-                Button("Smaller Text") { shell.desk.resize(-1) }.keyboardShortcut("-")
-                Button("Normal Text") { shell.desk.resize(0) }.keyboardShortcut("0")
-            }
+            TextSizeCommands(desk: shell.desk)
         }
     }
 }
@@ -95,16 +91,9 @@ import SwiftUI
         if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
             desk.swipeEnded(cancelled: event.phase.contains(.cancelled))
         } else {
-            desk.swipeMoved(by: Self.calm(x))
+            desk.swipeMoved(by: Desk.calm(x))
         }
         return true
-    }
-
-    /// macOS makes a fast swipe go much further than the fingers did, which runs past
-    /// the words. Here a row moves less than half as far, and speed only counts so much.
-    private static func calm(_ x: CGFloat) -> CGFloat {
-        let (share, most) = (0.4, 9.0)
-        return most * tanh(x * share / most)
     }
 
     private func pressed(_ event: NSEvent) -> Bool {

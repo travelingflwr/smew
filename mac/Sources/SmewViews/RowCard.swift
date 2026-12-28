@@ -9,6 +9,7 @@ struct RowCard: View {
     let row: Row
     let desk: Desk
     let now: Date
+    @Environment(\.roomy) private var roomy
 
     private var type: Type { desk.type }
     private var size: CGFloat { type.size }
@@ -33,13 +34,11 @@ struct RowCard: View {
         Group { if row.kind == .heading { heading } else { card } }
             .padding(.leading, row.inside ? size * 2 : 0)
             .modifier(Swiped(id: row.id, desk: desk))
-            .padding(.top, row.kind == .heading ? (size * 2.9).rounded() - type.lineHeight - (size * 0.3).rounded() : stands ? (size * 0.9).rounded() : 0)
+            .padding(.top, row.kind == .heading ? (size * (roomy ? 2.3 : 2.9)).rounded() - type.lineHeight - (size * 0.3).rounded() : stands ? (size * (roomy ? 0.5 : 0.9)).rounded() : 0)
             .contentShape(.rect)
             .onHover { over in
                 if over { desk.hovered = row.id } else if desk.hovered == row.id { desk.hovered = nil }
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(Words.title(row))
     }
 
     private var heading: some View {
@@ -56,32 +55,44 @@ struct RowCard: View {
 
     /// The first line: a title, and at the far end the date or what can be done.
     private func line(@ViewBuilder _ title: () -> some View) -> some View {
-        HStack(spacing: 0) {
+        HStack(alignment: roomy ? .top : .center, spacing: 0) {
             title()
             Spacer(minLength: size)
             if on && desk.swipe?.id != row.id && (row.kind != .heading || row.canClear) { actions } else { when }
         }
         .font(type.font())
         .lineLimit(1)
-        .frame(height: type.lineHeight)
+        .frame(height: roomy ? nil : type.lineHeight)
     }
 
     private var card: some View {
         let words = (size * 1.2).rounded() + (row.kind == .mail ? 0 : (size * 1.4).rounded())
         return VStack(alignment: .leading, spacing: (size * 0.1).rounded()) {
             line {
-                HStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
                     if row.kind != .mail {
                         Text(row.kind == .fold ? (row.open ? "▾" : "▸") : Plumage.icon(row.state))
                             .font(type.icons)
+                            .accessibilityHidden(true)
                             .foregroundStyle(on ? Plumage.chip : tone)
-                            .frame(width: (size * 1.4).rounded(), alignment: .leading)
+                            .frame(width: (size * 1.4).rounded(), height: type.lineHeight, alignment: .leading)
                     }
                     Text((row.kind == .thing && row.unseen ? "• " : "") + Words.title(row))
                         .bold(row.kind != .mail || row.unseen)
+                        .lineLimit(roomy ? 2 : 1)
+                        .fixedSize(horizontal: false, vertical: roomy)
                         .foregroundStyle(on ? Plumage.chip : Plumage.foreground)
+                        // Read out as one thing with what can be done to it, not line by line.
+                        .accessibilityLabel(spoken)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { desk.act(.open, on: row.id) }
+                        .accessibilityActions {
+                            if row.canClear { Button(Words.seen(row)) { desk.act(.seen, on: row.id) } }
+                            if row.canClear && row.canDelete && !row.mail.isEmpty { Button(Words.delete(row)) { desk.act(.delete, on: row.id) } }
+                            if !row.why.isEmpty { Button("why") { desk.act(.why, on: row.id) } }
+                        }
                 }
-                .frame(height: type.lineHeight)
+                .frame(height: roomy ? nil : type.lineHeight)
                 .background { if on { Capsule().fill(tone).padding(.horizontal, -(size * 0.5).rounded()) } }
                 .padding(.leading, (size * 1.2).rounded())
             }
@@ -93,9 +104,10 @@ struct RowCard: View {
                         .foregroundStyle(row.kind == .thing && on ? Plumage.soft : Plumage.dim)
                         .lineLimit(row.kind == .thing ? 3 : 1)
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)
                 }
                 if row.kind == .mail || row.kind == .thing && (!brief || row.unsure && row.state == .done) {
-                    Text(Words.from(row)).foregroundStyle(Plumage.dim).lineLimit(1)
+                    Text(Words.from(row)).foregroundStyle(Plumage.dim).lineLimit(1).accessibilityHidden(true)
                 }
                 if !row.answers.isEmpty || !row.chase.isEmpty { answers }
             }
@@ -108,7 +120,15 @@ struct RowCard: View {
         .background(alignment: .topLeading) { bracket }
         .contentShape(.rect)
         .onTapGesture { desk.act(.open, on: row.id) }
-        .accessibilityAction { desk.act(.open, on: row.id) }
+        // A long press, or a click with two fingers: all of it, for whoever doesn't swipe.
+        .contextMenu {
+            if !row.why.isEmpty { Button("Why it's here", systemImage: "questionmark") { desk.act(.why, on: row.id) } }
+            Button(row.kind == .fold && row.open ? "Close" : "Open", systemImage: "envelope.open") { desk.act(.open, on: row.id) }
+            if row.canClear { Button(Words.seen(row).capitalizedFirst, systemImage: "checkmark") { desk.act(.seen, on: row.id) } }
+            if row.canClear && row.canDelete && !row.mail.isEmpty {
+                Button(Words.delete(row).capitalizedFirst, systemImage: "trash", role: .destructive) { desk.act(.delete, on: row.id) }
+            }
+        }
     }
 
     // From the middle of the first line to the middle of the last.
@@ -132,10 +152,18 @@ struct RowCard: View {
         Flow(spacing: (size * 0.6).rounded()) {
             ForEach(row.answers, id: \.self) { words in Chip(word: words, tone: tone, type: type) { desk.act(.answer(words), on: row.id) } }
             if !row.chase.isEmpty { Chip(word: "nudge \(row.chase)", tone: tone, type: type) { desk.act(.answer("nudge"), on: row.id) } }
-            Chip(word: "say it myself…", tone: Plumage.dim, type: type) { desk.act(.answer(""), on: row.id) }
+            Chip(word: roomy ? "…" : "say it myself…", tone: Plumage.dim, type: type) { desk.act(.answer(""), on: row.id) }
+                .accessibilityLabel("say it myself")
         }
         .padding(.top, (size * 0.3).rounded())
         .padding(.bottom, (size * 0.4).rounded())
+    }
+
+    private var spoken: String {
+        let state = row.kind == .thing ? Words.heading(row.state) : ""
+        let when = row.when.isEmpty ? Words.ago(row.at, now) : row.when
+        return [state, Words.title(row), Words.detail(row, sorting: desk.store.sorting), row.kind == .fold ? "" : Words.from(row), row.kind == .fold ? "" : when]
+            .filter { !$0.isEmpty }.joined(separator: ". ")
     }
 
     @ViewBuilder private var when: some View {
@@ -149,6 +177,7 @@ struct RowCard: View {
             .frame(height: type.lineHeight)
             .background { if pill { Capsule().fill(tone) } }
             .fixedSize()
+            .accessibilityHidden(true)
     }
 
     private var actions: some View {

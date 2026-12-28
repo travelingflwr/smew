@@ -100,6 +100,10 @@ struct Page {
         /// How much text fits. No lines is no limit.
         var lines = 0
         var columns = 80
+        /// How many lines a row of answers takes: more where they're for fingers.
+        var chips = 1.8
+        /// On a narrow page titles go on to a second line, and answers to another row.
+        var wraps = false
         var now = Date()
     }
 
@@ -281,19 +285,27 @@ struct Page {
             rows.append(heading)
             lines += folded ? 2.8 : 2
             // What was opened by hand may run off the page.
-            if !folded { lines += outer.reduce(0) { $0 + Self.lines(of: $1, known.columns) } }
+            if !folded { lines += outer.reduce(0) { $0 + Self.lines(of: $1, known) } }
             if !folded || heading.open { rows += section }
         }
         return lines
     }
 
     /// How much room a card takes on the page, as RowCard draws it.
-    private static func lines(of row: Row, _ columns: Int) -> Double {
+    private static func lines(of row: Row, _ known: Known) -> Double {
         if row.kind == .fold { return 2.2 }
         let who = !row.brief || (row.unsure && row.state == .done)
         let detail = row.brief ? 0 : row.chase.isEmpty ? row.detail.count : row.title.count
         let chips = !row.answers.isEmpty || !row.chase.isEmpty
-        return 1.2 + (who ? 1 : 0) + (chips ? 1.8 : 0) + Double(min(3, (detail + columns - 1) / columns))
+        var title = 1.2, rows = chips ? 1.0 : 0
+        if known.wraps {
+            // The date is beside the title, and an answer has a border around it.
+            let beside = row.when.isEmpty ? 6 : row.when.count + 4
+            if (row.chase.isEmpty ? row.title.count : row.chase.count + 22) > known.columns - beside { title += 1 }
+            let wide = row.answers.reduce(row.chase.isEmpty ? 0 : row.chase.count + 11) { $0 + $1.count + 5 } + 6
+            if chips { rows = Double((wide + known.columns - 1) / known.columns) }
+        }
+        return title + (who ? 1 : 0) + rows * known.chips + Double(min(3, (detail + known.columns - 1) / known.columns))
     }
 
     /// Everything in HEY, newest first.

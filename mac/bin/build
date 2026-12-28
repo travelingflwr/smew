@@ -1,11 +1,11 @@
 #!/bin/bash
-# Makes build/Smew.app, with the helper and the made-up mail in it.
+# Makes Smew.app in build/, or in the folder it is given, with the helper and the made-up mail in it.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
 [ -x ../helper/smewmail ] || { echo "Build the helper first: (cd helper && blood build -o smewmail)" >&2; exit 1; }
 swift build -c release --product SmewMac
-app="$here/build/Smew.app"
+app="${1:-$here/build}/Smew.app" # another folder leaves the one in use alone
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/SmewMac" "$app/Contents/MacOS/Smew"

@@ -31,7 +31,7 @@ import SmewViews
                 view.cacheDisplay(in: view.bounds, to: image)
                 try? image.representation(using: .png, properties: [:])?.write(to: URL(filePath: picture))
             }
-            desk.quit()
+            desk.quit?()
         }
     }
 

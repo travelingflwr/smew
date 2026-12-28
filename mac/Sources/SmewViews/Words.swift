@@ -1,6 +1,8 @@
 import Foundation
 import SmewCore
 
+extension String { var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() } }
+
 /// What the app says. The core only has data; every sentence is here.
 enum Words {
     static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n.formatted()) \(n == 1 ? one : many)" }

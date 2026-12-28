@@ -226,8 +226,10 @@ public final class Store {
     }
 
     /// How much text fits in the window, for the list to keep to.
-    public func setPage(lines: Int, columns: Int) {
-        if lines == known.lines && columns == known.columns { return }
+    public func setPage(lines: Int, columns: Int, chips: Double = 1.8, wraps: Bool = false) {
+        if lines == known.lines && columns == known.columns && chips == known.chips && wraps == known.wraps { return }
+        known.chips = chips
+        known.wraps = wraps
         known.lines = lines
         known.columns = columns
         rebuild()

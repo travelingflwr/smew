@@ -1,0 +1,86 @@
+import XCTest
+
+/// With real fingers, and on an iPad with real keys: what each does to the page.
+@MainActor final class HandsTests: XCTestCase {
+    private let app = XCUIApplication()
+    private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
+        app.launch()
+        if !text("wants a day for the moon").waitForExistence(timeout: 8) { print("TREE", app.debugDescription); XCTFail("the list never came") }
+        try? await Task.sleep(for: .seconds(1)) // the page folds to fit
+    }
+
+    private func text(_ part: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
+    private func keep(_ name: String) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+    private func swipe(_ part: String, by x: CGFloat, hold: TimeInterval = 0.2) {
+        let from = text(part).coordinate(withNormalizedOffset: CGVector(dx: x < 0 ? 0.9 : 0.1, dy: 0.5))
+        from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: x, dy: 0)), withVelocity: 400, thenHoldForDuration: hold)
+    }
+
+    func testSwipes() {
+        keep("list")
+        swipe("The moon wasn't home", by: -130)
+        XCTAssert(text("1 email seen").waitForExistence(timeout: 3))
+        keep("seen")
+        app.buttons["undo"].tap()
+        XCTAssert(text("The moon wasn't home").waitForExistence(timeout: 3))
+        swipe("The rocket has two seats", by: pad ? 270 : 200)
+        XCTAssert(text("To Captain Marzipan").waitForExistence(timeout: 5))
+        keep("draft")
+        app.buttons["never mind"].tap()
+        app.buttons["close"].tap()
+        swipe("The moon wasn't home", by: 20) // a nudge does nothing
+        XCTAssertFalse(app.buttons["close"].waitForExistence(timeout: 1))
+    }
+
+    func testTapAndHold() {
+        text("Captain Marzipan wants").tap()
+        XCTAssert(text("room for you and one sandwich").waitForExistence(timeout: 5))
+        keep("mail")
+        app.buttons["close"].tap()
+        text("Captain Marzipan wants").press(forDuration: 1)
+        XCTAssert(app.buttons["Why it's here"].waitForExistence(timeout: 3))
+        keep("hold")
+        app.buttons["Why it's here"].tap()
+        XCTAssert(text("nobody answered yet").waitForExistence(timeout: 3))
+        keep("why")
+    }
+
+    func testKeys() throws {
+        try XCTSkipUnless(pad, "an iPhone has no keyboard")
+        func key(_ key: String, _ held: XCUIElement.KeyModifierFlags = []) { app.typeKey(key, modifierFlags: held) }
+        // The same as Escape, which the Simulator doesn't pass on from a test.
+        func back() { key(".", .command) }
+        key("j")
+        keep("picked")
+        key("1")
+        XCTAssert(text("To Captain Marzipan").waitForExistence(timeout: 5))
+        back() // the draft
+        XCTAssert(app.buttons["close"].waitForExistence(timeout: 3))
+        XCTAssertFalse(text("To Captain Marzipan").exists)
+        back() // the mail
+        XCTAssert(app.buttons["close"].waitForNonExistence(timeout: 3))
+        key("l")
+        keep("let go")
+        XCTAssert(text("seen, now in All Mail").waitForExistence(timeout: 3))
+        key("u")
+        key("?")
+        XCTAssert(text("Pick something").waitForExistence(timeout: 3))
+        keep("keys")
+        back()
+        key("w")
+        XCTAssert(text("nobody answered yet").waitForExistence(timeout: 3))
+        back() // from the line to type in
+        XCTAssert(text("nobody answered yet").waitForNonExistence(timeout: 3))
+        key("s")
+        XCTAssert(text("1 email seen").waitForExistence(timeout: 3))
+    }
+}

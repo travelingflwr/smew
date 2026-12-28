@@ -12,6 +12,7 @@ struct LetterView: View {
     @SwiftUI.State private var seen = CGRect.zero
     @SwiftUI.State private var most: CGFloat = 0
     @FocusState private var focus: Field?
+    @Environment(\.roomy) private var roomy
     private enum Field { case reply, words }
 
     private var store: Store { desk.store }
@@ -38,7 +39,7 @@ struct LetterView: View {
         .background(Plumage.background)
         .clipShape(.rect(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Plumage.line))
-        .padding((size * 2).rounded())
+        .padding(roomy ? 6 : (size * 2).rounded())
         .onChange(of: store.draft, initial: true) { _, draft in
             if draft?.step == .ready {
                 desk.reply = draft?.text ?? ""
@@ -116,7 +117,7 @@ struct LetterView: View {
         HStack(spacing: 0) {
             // Whose address it really is, before it's trusted.
             Text(pointed).font(type.font(0.9)).foregroundStyle(Plumage.dim).lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: size)
+            Spacer(minLength: 0)
             if !row.answerTo.isEmpty && row.kind == .thing { WordButton(word: "answer", type: type) { store.answer(row.id) } }
             if row.canClear { WordButton(word: Words.seen(row), type: type) { desk.act(.seen, on: row.id) } }
             if row.canClear && row.canDelete { WordButton(word: Words.delete(row), tone: Plumage.red, type: type) { desk.act(.delete, on: row.id) } }

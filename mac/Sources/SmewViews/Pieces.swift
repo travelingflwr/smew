@@ -1,6 +1,11 @@
 import SmewCore
 import SwiftUI
 
+extension EnvironmentValues {
+    /// Whether it's for fingers alone, which need more room than a pointer.
+    @Entry var roomy = false
+}
+
 /// An action, as a word: filled when it's pointed at.
 struct WordButton: View {
     let word: String
@@ -10,6 +15,7 @@ struct WordButton: View {
     let type: Type
     let act: () -> Void
     @SwiftUI.State private var over = false
+    @Environment(\.roomy) private var roomy
 
     var body: some View {
         Button(action: act) {
@@ -19,6 +25,7 @@ struct WordButton: View {
                 .padding(.horizontal, (type.size * 0.6).rounded())
                 .padding(.vertical, (type.size * 0.25).rounded())
                 .background(over ? tone : .clear, in: .rect(cornerRadius: 4))
+                .padding(.vertical, roomy ? 8 : 0)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -35,6 +42,7 @@ struct Chip: View {
     let type: Type
     let act: () -> Void
     @SwiftUI.State private var over = false
+    @Environment(\.roomy) private var roomy
 
     var body: some View {
         Button(action: act) {
@@ -43,7 +51,7 @@ struct Chip: View {
                 .lineLimit(1)
                 .foregroundStyle(over ? Plumage.background : tone)
                 .padding(.horizontal, (type.size * 0.8).rounded())
-                .padding(.vertical, (type.size * 0.15).rounded())
+                .padding(.vertical, (type.size * (roomy ? 0.45 : 0.15)).rounded())
                 .background(over ? tone : .clear, in: .capsule)
                 .overlay(Capsule().strokeBorder(tone, lineWidth: 1))
                 .contentShape(.capsule)
@@ -117,29 +125,44 @@ struct Swiped: ViewModifier {
                 if let swipe, x != 0 { words(swipe) }
             }
             .clipped()
+            #if os(iOS)
+            .gesture(Across(id: id, desk: desk))
+            #endif
     }
 
     private func words(_ swipe: Desk.Swipe) -> some View {
         let (type, left) = (desk.type, swipe.x < 0)
         let chosen = desk.chosen(swipe)
         let stops = desk.stops(id, left: left)
-        return HStack(spacing: type.size * 0.8) {
-            ForEach(left ? stops.reversed() : stops) { stop in
-                let on = stop == chosen
-                Text(stop.word)
-                    .font(type.font())
-                    .fixedSize()
-                    .frame(height: type.lineHeight)
+        return Group {
+            if stops.first?.tight == true, let shown = chosen ?? stops.first {
+                // One word at a time, and a dot for each so it's plain there are more.
+                VStack(alignment: left ? .trailing : .leading, spacing: type.size * 0.4) {
+                    word(shown, on: shown == chosen)
+                    HStack(spacing: type.size * 0.4) {
+                        ForEach(left ? stops.reversed() : stops) { Circle().fill($0 == chosen ? tone($0.act) : Plumage.line).frame(width: 5, height: 5) }
+                    }
                     .padding(.horizontal, type.size * 0.7)
-                    .foregroundStyle(on ? Plumage.chip : tone(stop.act))
-                    .background(on ? tone(stop.act) : .clear, in: .capsule)
-                    .opacity(on ? 1 : 0.7)
+                }
+            } else {
+                HStack(spacing: type.size * 0.8) { ForEach(left ? stops.reversed() : stops) { word($0, on: $0 == chosen) } }
             }
         }
         .padding(.horizontal, type.size * 0.4)
         .padding(.top, (type.size * 0.15).rounded())
         .frame(width: abs(swipe.x), alignment: left ? .trailing : .leading)
         .clipped()
+    }
+
+    private func word(_ stop: Stop, on: Bool) -> some View {
+        Text(stop.word)
+            .font(desk.type.font())
+            .fixedSize()
+            .frame(height: desk.type.lineHeight)
+            .padding(.horizontal, desk.type.size * 0.7)
+            .foregroundStyle(on ? Plumage.chip : tone(stop.act))
+            .background(on ? tone(stop.act) : .clear, in: .capsule)
+            .opacity(on ? 1 : 0.7)
     }
 
     private func tone(_ act: Act) -> Color {

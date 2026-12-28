@@ -1,0 +1,9 @@
+#!/bin/bash
+# Real gestures and keys in the Simulator: bin/test ID [ONE TEST]. Pictures end up in build/ID.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+one=(); [ $# -gt 1 ] && one=("-only-testing:SmewUITests/HandsTests/$2")
+rm -rf "build/$1.xcresult" "build/$1" # both made by the last run
+xcodebuild -project Smew.xcodeproj -scheme Smew -destination "id=$1" -derivedDataPath "build/dd" -resultBundlePath "build/$1.xcresult" \
+  -parallel-testing-enabled NO ${one[@]+"${one[@]}"} test-without-building 2>&1 | grep --line-buffered -E "error:|Test Case.*(passed|failed|skipped)|\*\* TEST"
+xcrun xcresulttool export attachments --path "build/$1.xcresult" --output-path "build/$1" >/dev/null

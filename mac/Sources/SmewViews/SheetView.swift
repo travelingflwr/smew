@@ -8,6 +8,7 @@ struct SheetView: View {
     let desk: Desk
     @SwiftUI.State private var rule = ""
     @FocusState private var typing: Bool
+    @Environment(\.roomy) private var roomy
 
     private var store: Store { desk.store }
     private var type: Type { desk.type }
@@ -28,7 +29,7 @@ struct SheetView: View {
         .background(Plumage.raised, in: .rect(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Plumage.line))
         .padding(.top, menu ? size * 3.4 : size * 2)
-        .padding([.horizontal, .bottom], size * 2)
+        .padding([.horizontal, .bottom], roomy ? size : size * 2)
         .frame(maxWidth: size * 64, maxHeight: .infinity, alignment: menu ? .topLeading : .center)
     }
 
@@ -40,7 +41,7 @@ struct SheetView: View {
         Entry("What you taught Smew", "", desk) { store.fetchRules(); desk.sheet = .rules }
         Entry("What Claude has cost", "", desk) { store.fetchCosts(); desk.costsShown = true }
         Entry("Font and size", "F", desk) { desk.sheet = .fonts }
-        Entry("Keys and swipes", "?", desk) { desk.sheet = .keys }
+        Entry(roomy ? "Swipes" : "Keys and swipes", "?", desk) { desk.sheet = .keys }
     }
 
     /// Why a row is where it is, and the place to say it should be otherwise.
@@ -82,7 +83,7 @@ struct SheetView: View {
             Text(Int(type.size).formatted())
             WordButton(word: "+", type: type) { desk.resize(1) }
         }
-        .frame(width: size * 28)
+        .frame(maxWidth: size * 28)
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -98,19 +99,19 @@ struct SheetView: View {
                     }
                 }
             }
-            .frame(width: size * 28, height: size * 30)
+            .frame(maxWidth: size * 28, maxHeight: size * 30)
             .onAppear { reader.scrollTo(type.family, anchor: .center) }
         }
     }
 
     private var keys: some View {
         Grid(alignment: .leading, horizontalSpacing: size, verticalSpacing: (size * 0.5).rounded()) {
-            ForEach([
+            ForEach((roomy ? [("tap", "Open it"), ("hold", "Why it's here, and the rest")] : [
                 ("↑ ↓", "Pick something"), ("Enter", "Open it"), ("1 2 3", "Answer it"), ("W", "Why it's here"),
                 ("S", "Mark it as seen"), ("D", "Delete it"), ("L", "Let go of all that's done or quiet"), ("U", "Undo"),
                 ("A", "All Mail, and back"), ("R", "Check for mail"), ("M", "Menu"), ("F", "Font and size"),
-                ("⌘ + −", "Bigger or smaller text"), ("?", "Show or hide this"), ("Q", "Quit"),
-                ("← swipe", "Seen; further, delete"), ("swipe →", "Open; further, each answer, then why"),
+                ("⌘ + −", "Bigger or smaller text"), ("?", "Show or hide this"), ] + (desk.quit == nil ? [] : [("Q", "Quit")])) + [
+                ("← swipe", "Seen; further, delete"), ("swipe →", roomy ? "Open; further, each answer" : "Open; further, each answer, then why"),
                 ("← title", "Let go of all that's done or quiet"),
             ], id: \.0) { key, does in
                 GridRow { Text(key).bold().foregroundStyle(Plumage.accent); Text(does) }
@@ -124,6 +125,7 @@ private struct Entry: View {
     let desk: Desk
     let act: () -> Void
     @SwiftUI.State private var over = false
+    @Environment(\.roomy) private var roomy
     init(_ word: String, _ key: String, _ desk: Desk, _ act: @escaping () -> Void) { (self.word, self.key, self.desk, self.act) = (word, key, desk, act) }
 
     var body: some View {
@@ -134,7 +136,8 @@ private struct Entry: View {
             Text(key).foregroundStyle(over ? Plumage.background : Plumage.dim)
         }
         .padding(.horizontal, size * 0.7)
-        .frame(width: size * 26, height: (size * 2.2).rounded())
+        .frame(maxWidth: size * 26)
+        .frame(height: (size * (roomy ? 2.8 : 2.2)).rounded())
         .background(over ? Plumage.accent : .clear, in: .rect(cornerRadius: 4))
         .contentShape(.rect)
         .onHover { over = $0 }

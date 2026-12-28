@@ -1,0 +1,6 @@
+#!/bin/bash
+# Makes the icon and Smew.xcodeproj, which aren't kept in git.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+swift icon.swift ../share/smew.svg Smew/Assets.xcassets
+xcodegen generate --quiet

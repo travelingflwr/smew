@@ -6,11 +6,14 @@ public struct SmewView: View {
     let desk: Desk
     /// Whether none of this is real, which has to be plain at a glance.
     let madeUp: Bool
+    /// For fingers alone, on a phone.
+    let roomy: Bool
     @Environment(\.accessibilityReduceMotion) private var still
 
-    public init(desk: Desk, madeUp: Bool = false) {
+    public init(desk: Desk, madeUp: Bool = false, roomy: Bool = false) {
         self.desk = desk
         self.madeUp = madeUp
+        self.roomy = roomy
     }
 
     private var store: Store { desk.store }
@@ -29,7 +32,8 @@ public struct SmewView: View {
                     footer
                 }
                 .frame(maxWidth: size * 62)
-                .padding(size.rounded())
+                .padding([.horizontal, .top], size.rounded())
+                .padding(.bottom, roomy ? 0 : size.rounded())
                 if let letter = store.letter {
                     shade { store.closeLetter() }
                     LetterView(letter: letter, desk: desk).transition(.opacity)
@@ -43,7 +47,8 @@ public struct SmewView: View {
         .font(type.font())
         .foregroundStyle(Plumage.foreground)
         .tint(Plumage.accent)
-        .environment(\.colorScheme, .dark)
+        .environment(\.roomy, roomy)
+        .preferredColorScheme(.dark)
     }
 
     private func shade(_ close: @escaping () -> Void) -> some View {
@@ -106,7 +111,10 @@ public struct SmewView: View {
             }
             .overlay { if store.rows.isEmpty { empty(now) } }
             // The page the list keeps to: what fits in the window at this text size.
-            .onChange(of: Fit(box.size, type), initial: true) { _, fit in store.setPage(lines: fit.lines, columns: fit.columns) }
+            .onChange(of: Fit(box.size, type), initial: true) { _, fit in
+                store.setPage(lines: fit.lines, columns: fit.columns, chips: roomy ? 2.5 : 1.8, wraps: roomy)
+                desk.width = box.size.width
+            }
         }
     }
     private struct Fit: Equatable {
@@ -151,8 +159,21 @@ public struct SmewView: View {
                 WordButton(word: desk.letGoWords, tone: Plumage.dim, type: type) { desk.act(.letGo, on: "") }
             }
         }
-        .frame(height: (size * 1.9).rounded())
+        .frame(height: (size * (roomy ? 2.6 : 1.9)).rounded())
         .overlay(alignment: .topLeading) { if let held = store.held { Draining(held: held).id(held.until) } }
+    }
+}
+
+/// ⌘ and + or −, in the menu bar of a Mac or an iPad.
+public struct TextSizeCommands: Commands {
+    let desk: Desk
+    public init(desk: Desk) { self.desk = desk }
+    public var body: some Commands {
+        CommandGroup(after: .toolbar) {
+            Button("Bigger Text") { desk.resize(1) }.keyboardShortcut("+")
+            Button("Smaller Text") { desk.resize(-1) }.keyboardShortcut("-")
+            Button("Normal Text") { desk.resize(0) }.keyboardShortcut("0")
+        }
     }
 }
 
