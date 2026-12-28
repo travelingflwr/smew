@@ -58,9 +58,12 @@ same mail. Fine for a start; it needs an answer before both are used every day.
 
 ## Still open
 
-1. **Who reads the mail for a phone?** `hey` and `claude` don't run on iOS. Proposal: a
-   computer that is on runs the helper, and the phone talks to it over a private
-   network. For other people that needs a server or another way into HEY.
+1. **How the phone and iPad get the page.** They can't run `hey` or Claude Code, and
+   don't need to: the owner's Mac is always on, so the Mac app reads the mail and they
+   show what it knows, over the owner's private network (Tailscale). No server for now;
+   the owner may want one later. Not needed for the first Mac app, but keep what fetches
+   and decides apart from the views, so it can answer another device too. How they talk
+   isn't designed yet. Never open it to the internet.
 2. **SwiftUI or Qt on the Mac?** SwiftUI over the helper would share its views with
    iPhone and iPad; the Qt app would be quicker but less at home. Proposal: SwiftUI.
 3. **Touch has no pointing.** Proposal: answers stay visible as chips, a tap opens, a
