@@ -1,0 +1,53 @@
+import AppKit
+import SmewViews
+
+/// Shows the app without anybody at it, as OMARCHY_LOOK_* do for the Omarchy one.
+/// SMEW_LOOK is where the picture goes, SMEW_LOOK_SIZE the window's size, and
+/// SMEW_LOOK_DO what happens first: keys, `point:ID`, and `swipe:DISTANCE` or
+/// `hold:DISTANCE` (not let go of), as real trackpad events.
+@MainActor enum Look {
+    static func start(_ desk: Desk) {
+        let environment = ProcessInfo.processInfo.environment
+        guard let picture = environment["SMEW_LOOK"] else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            guard let window = NSApp.windows.first(where: { $0.contentView != nil && $0.isVisible }) else { exit(1) }
+            let size = (environment["SMEW_LOOK_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
+            if size.count == 2 { window.setContentSize(NSSize(width: size[0], height: size[1])) }
+            try? await Task.sleep(for: .seconds(1))
+            for step in (environment["SMEW_LOOK_DO"] ?? "").split(separator: " ").map(String.init) {
+                let parts = step.split(separator: ":", maxSplits: 1).map(String.init)
+                switch parts[0] {
+                case "point": desk.hovered = parts[1]
+                case "swipe", "hold": await swipe(Double(parts[1]) ?? 0, letGo: parts[0] == "swipe")
+                case "wait": try? await Task.sleep(for: .seconds(Double(parts[1]) ?? 1))
+                default: _ = desk.key(step)
+                }
+                try? await Task.sleep(for: .seconds(0.4))
+            }
+            try? await Task.sleep(for: .seconds(0.4))
+            if let view = window.contentView, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: image)
+                try? image.representation(using: .png, properties: [:])?.write(to: URL(filePath: picture))
+            }
+            desk.quit()
+        }
+    }
+
+    private static func swipe(_ distance: Double, letGo: Bool) async {
+        func send(_ x: Double, _ phase: CGScrollPhase) {
+            guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: Int32(x), wheel3: 0) else { return }
+            event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+            if let event = NSEvent(cgEvent: event) { NSApp.postEvent(event, atStart: false) }
+        }
+        // Events made here don't say that scrolling is natural, so to the right is less.
+        let way = -1.0
+        send(0, .began)
+        for _ in 0..<20 {
+            send(distance / 20 * way, .changed)
+            try? await Task.sleep(for: .milliseconds(12))
+        }
+        if letGo { send(0, .ended) }
+    }
+}

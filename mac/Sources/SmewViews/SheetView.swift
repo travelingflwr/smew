@@ -1,0 +1,143 @@
+import SmewCore
+import SwiftUI
+
+/// What comes over the page: the menu, why a row is there, the owner's rules, the
+/// font and the keys.
+struct SheetView: View {
+    let sheet: Desk.Sheet
+    let desk: Desk
+    @SwiftUI.State private var rule = ""
+    @FocusState private var typing: Bool
+
+    private var store: Store { desk.store }
+    private var type: Type { desk.type }
+    private var size: CGFloat { type.size }
+
+    var body: some View {
+        let menu = sheet == .menu
+        VStack(alignment: .leading, spacing: menu ? 0 : (size * 0.6).rounded()) {
+            switch sheet {
+            case .menu: entries
+            case .why(let row): why(row)
+            case .rules: rules
+            case .fonts: fonts
+            case .keys: keys
+            }
+        }
+        .padding((size * 0.8).rounded())
+        .background(Plumage.raised, in: .rect(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Plumage.line))
+        .padding(.top, menu ? size * 3.4 : size * 2)
+        .padding([.horizontal, .bottom], size * 2)
+        .frame(maxWidth: size * 64, maxHeight: .infinity, alignment: menu ? .topLeading : .center)
+    }
+
+    @ViewBuilder private var entries: some View {
+        Entry("The list", "Esc", desk) { store.place = .list }
+        Entry("All Mail", "A", desk) { store.place = .all }
+        Entry("Check for mail", "R", desk) { store.refresh() }
+        if !store.idle.isEmpty { Entry("Let go of what's done or quiet", "L", desk) { store.letGo() } }
+        Entry("What you taught Smew", "", desk) { store.fetchRules(); desk.sheet = .rules }
+        Entry("What Claude has cost", "", desk) { store.fetchCosts(); desk.costsShown = true }
+        Entry("Font and size", "F", desk) { desk.sheet = .fonts }
+        Entry("Keys and swipes", "?", desk) { desk.sheet = .keys }
+    }
+
+    /// Why a row is where it is, and the place to say it should be otherwise.
+    @ViewBuilder private func why(_ row: Row) -> some View {
+        Text(Words.title(row)).bold()
+        Text(row.why).font(type.italic).foregroundStyle(Plumage.soft)
+        let teach = {
+            if rule.trimmingCharacters(in: .whitespaces).isEmpty { return }
+            store.teach(rule, about: row.who)
+            desk.sheet = nil
+        }
+        if row.source.isEmpty {
+            Line(hint: "Not right? Say how it should be, like “receipts are never news”", text: $rule, type: type, done: teach)
+                .focused($typing)
+                .frame(maxWidth: size * 40)
+                .onAppear { typing = true }
+        }
+        HStack(spacing: 0) {
+            if !rule.isEmpty { WordButton(word: "remember this", type: type, act: teach) }
+            WordButton(word: "close", type: type) { desk.sheet = nil }
+        }
+    }
+
+    @ViewBuilder private var rules: some View {
+        Text("What you taught Smew").bold()
+        ForEach(Array(store.rules.enumerated()), id: \.offset) { i, rule in
+            HStack { Text(rule); Spacer(); WordButton(word: "forget", type: type) { store.forget(i) } }
+        }
+        .frame(maxWidth: size * 40)
+        Line(hint: "Another rule, in your own words", text: $rule, type: type) { store.teach(rule); rule = "" }.frame(maxWidth: size * 40)
+        Text("Claude reads the list again after each change.").foregroundStyle(Plumage.dim)
+    }
+
+    @ViewBuilder private var fonts: some View {
+        HStack(spacing: size * 0.4) {
+            Text("Size")
+            Spacer()
+            WordButton(word: "−", type: type) { desk.resize(-1) }
+            Text(Int(type.size).formatted())
+            WordButton(word: "+", type: type) { desk.resize(1) }
+        }
+        .frame(width: size * 28)
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Type.families, id: \.self) { family in
+                        Text(family)
+                            .font(.custom(family, fixedSize: size))
+                            .foregroundStyle(family == type.family ? Plumage.accent : Plumage.foreground)
+                            .lineLimit(1)
+                            .padding((size * 0.4).rounded())
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(.rect)
+                            .onTapGesture { desk.use(family) }
+                    }
+                }
+            }
+            .frame(width: size * 28, height: size * 30)
+            .onAppear { reader.scrollTo(type.family, anchor: .center) }
+        }
+    }
+
+    private var keys: some View {
+        Grid(alignment: .leading, horizontalSpacing: size, verticalSpacing: (size * 0.5).rounded()) {
+            ForEach([
+                ("↑ ↓", "Pick something"), ("Enter", "Open it"), ("1 2 3", "Answer it"), ("W", "Why it's here"),
+                ("S", "Mark it as seen"), ("D", "Delete it"), ("L", "Let go of all that's done or quiet"), ("U", "Undo"),
+                ("A", "All Mail, and back"), ("R", "Check for mail"), ("M", "Menu"), ("F", "Font and size"),
+                ("⌘ + −", "Bigger or smaller text"), ("?", "Show or hide this"), ("Q", "Quit"),
+                ("← swipe", "Seen; further, delete"), ("swipe →", "Open; further, each answer, then why"),
+                ("← title", "Let go of all that's done or quiet"),
+            ], id: \.0) { key, does in
+                GridRow { Text(key).bold().foregroundStyle(Plumage.accent); Text(does) }
+            }
+        }
+    }
+}
+
+private struct Entry: View {
+    let word, key: String
+    let desk: Desk
+    let act: () -> Void
+    @SwiftUI.State private var over = false
+    init(_ word: String, _ key: String, _ desk: Desk, _ act: @escaping () -> Void) { (self.word, self.key, self.desk, self.act) = (word, key, desk, act) }
+
+    var body: some View {
+        let size = desk.type.size
+        HStack {
+            Text(word).foregroundStyle(over ? Plumage.background : Plumage.foreground)
+            Spacer()
+            Text(key).foregroundStyle(over ? Plumage.background : Plumage.dim)
+        }
+        .padding(.horizontal, size * 0.7)
+        .frame(width: size * 26, height: (size * 2.2).rounded())
+        .background(over ? Plumage.accent : .clear, in: .rect(cornerRadius: 4))
+        .contentShape(.rect)
+        .onHover { over = $0 }
+        .onTapGesture { desk.sheet = nil; act() }
+    }
+}
