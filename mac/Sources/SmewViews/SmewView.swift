@@ -4,13 +4,13 @@ import SwiftUI
 /// The page: one column, even in a wide window, so dates stay near what they're about.
 public struct SmewView: View {
     let desk: Desk
-    /// Said beside the name, when the mail isn't real.
-    let note: String
+    /// Whether none of this is real, which has to be plain at a glance.
+    let madeUp: Bool
     @Environment(\.accessibilityReduceMotion) private var still
 
-    public init(desk: Desk, note: String = "") {
+    public init(desk: Desk, madeUp: Bool = false) {
         self.desk = desk
-        self.note = note
+        self.madeUp = madeUp
     }
 
     private var store: Store { desk.store }
@@ -54,9 +54,15 @@ public struct SmewView: View {
         HStack(spacing: (size * 0.4).rounded()) {
             WordButton(word: "☰", scale: 1.2, type: type) { desk.sheet = .menu }.accessibilityLabel("Menu")
             Text(store.place == .all ? "All Mail" : "Smew").font(type.font(1.2)).bold()
+            if madeUp {
+                Text("made-up mail").bold().foregroundStyle(Plumage.chip)
+                    .padding(.horizontal, (size * 0.7).rounded())
+                    .background(Plumage.yellow, in: .capsule)
+                    .padding(.leading, (size * 0.4).rounded())
+            }
             if store.place == .all { WordButton(word: "back to the list", type: type) { store.place = .list } }
             Spacer()
-            Text(store.sorting ? "Claude is reading…" : note).foregroundStyle(Plumage.dim).padding(.trailing, size)
+            Text(store.sorting ? "Claude is reading…" : "").foregroundStyle(Plumage.dim).padding(.trailing, size)
         }
         .modifier(Swiped(id: Desk.header, desk: desk))
         .contentShape(.rect)
@@ -71,7 +77,7 @@ public struct SmewView: View {
         if store.loaded, store.place == .list, store.trouble == nil, [.needs, .trouble, .new].allSatisfy({ (store.counts[$0] ?? 0) == 0 }) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("● Nothing needs you").bold().foregroundStyle(Plumage.green)
-                Text((store.checked.map { "Looked at \($0.formatted(date: .omitted, time: .shortened))" } ?? "")
+                Text((store.following ? "Listening for mail" : store.checked.map { "Looked at \($0.formatted(date: .omitted, time: .shortened))" } ?? "")
                     + (store.watching.isEmpty ? "" : ". Keeping an eye on: " + store.watching.joined(separator: " · ")))
                     .foregroundStyle(Plumage.dim)
                     .lineLimit(1)

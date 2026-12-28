@@ -67,6 +67,8 @@ public final class Store {
     public private(set) var loaded = false
     public private(set) var sorting = false
     public private(set) var checked: Date?
+    /// Whether HEY tells of news at once.
+    public internal(set) var following = false
     public private(set) var trouble: Trouble?
     public private(set) var held: Held?
     public private(set) var letter: Letter?
@@ -93,7 +95,8 @@ public final class Store {
     @ObservationIgnored private var draftNumber = 0
     @ObservationIgnored private var holding: Task<Void, Never>?
     @ObservationIgnored private var fading: Task<Void, Never>?
-    @ObservationIgnored private var soon: Task<Void, Never>?
+    @ObservationIgnored private var refreshSoon: Task<Void, Never>?
+    @ObservationIgnored private var aroundSoon: Task<Void, Never>?
     @ObservationIgnored private var retrySort: Task<Void, Never>?
     @ObservationIgnored private var sending: [Int: Task<Void, Never>] = [:]
     @ObservationIgnored private var sendNumber = 0
@@ -152,6 +155,16 @@ public final class Store {
                 sortNew()
             }
         }
+    }
+
+    /// News comes in bursts: a thread that arrives is added, then updated.
+    func soon() {
+        refreshSoon?.cancel()
+        refreshSoon = later(1) { $0.refresh() }
+    }
+    /// Agents write down every step they take, so this doesn't wait for a pause.
+    func soonAround() {
+        if aroundSoon == nil { aroundSoon = later(2) { $0.aroundSoon = nil; $0.lookAround() } }
     }
 
     /// What isn't mail: agents and what other programs left, at once, and GitHub now
@@ -283,8 +296,7 @@ public final class Store {
             if !back.isEmpty { trouble = answer.value != nil ? .news : held.draft != nil ? .unsent : .undone }
             rebuild()
             if !back.isEmpty, let draft = held.draft, self.draft == nil { bringBack(draft) }
-            soon?.cancel()
-            soon = later(1) { $0.refresh() }
+            soon()
         }
     }
 

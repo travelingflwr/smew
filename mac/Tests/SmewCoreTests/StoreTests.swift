@@ -257,6 +257,23 @@ func pause(_ seconds: Double) async throws { try await Task.sleep(for: .seconds(
         await store.finish()
     }
 
+    // It prints one line, then waits to be stopped, as `hey watch` does. It's gone
+    // when Smew is, and what others write is noticed.
+    @Test func newsIsFetchedAndTheWatcherStops() async throws {
+        let store = bench.store("answers")
+        let (pid, state) = (bench.folder.appending(path: "pid"), bench.folder.appending(path: "smew").path)
+        let news = News(store, command: ["bash", "-c", "echo $$ > '\(pid.path)'; echo '{\"change\":\"ready\"}'; exec sleep 60"], state: state)
+        try await until { store.loaded && store.following }
+        let watcher = try #require(Int32(String(contentsOf: pid, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        #expect(kill(watcher, 0) == 0)
+        try await pause(1.2)
+        let before = try #require(store.checked)
+        try Data("{}".utf8).write(to: URL(filePath: state + "/verdicts.json"), options: .atomic)
+        try await until { store.checked != before }
+        news.stop()
+        try await until { kill(watcher, 0) != 0 }
+    }
+
     @Test func openingReadsEveryThread() async throws {
         let store = try await bench.ready()
         store.open("thing:package-boots")

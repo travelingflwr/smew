@@ -1,8 +1,7 @@
 # Smew for the Mac
 
-The same page as `src/`, in SwiftUI. For now it only knows made-up mail
-(`rex/test/fake_helper`, which is copied into the app): there's no way from here to
-the real helper yet.
+The same page as `src/`, in SwiftUI, over the same helper. With `SMEW_MADE_UP=1` it
+shows the tests' made-up mail instead, and says so.
 
     swift test          # tests/smew_tests.cpp, ported
     bin/build           # makes build/Smew.app
@@ -25,4 +24,4 @@ sending is never a swipe.
     SMEW_LOOK=out.png SMEW_LOOK_SIZE=760x880 \
       SMEW_LOOK_DO="point:thing:cabin hold:850" build/Smew.app/Contents/MacOS/Smew
 
-`hold` stops mid-swipe, `swipe` lets go, `flick` is fast, and anything else is a key.
+`hold` stops mid-swipe, `swipe` lets go, `flick` is fast, and anything else is a key. A picture is always of made-up mail.

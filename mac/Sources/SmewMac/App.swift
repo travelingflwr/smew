@@ -8,7 +8,7 @@ import SwiftUI
 
     var body: some Scene {
         Window("Smew", id: "smew") {
-            SmewView(desk: shell.desk, note: "made-up mail")
+            SmewView(desk: shell.desk, madeUp: shell.madeUp)
                 .frame(minWidth: 380, minHeight: 360)
         }
         .defaultSize(width: 760, height: 880)
@@ -31,13 +31,24 @@ import SwiftUI
     private enum Way { case none, undecided, across, down }
     private var way = Way.none
 
+    /// With SMEW_MADE_UP, and always when nobody is at the window: a picture made for a
+    /// test must never have real mail in it, nor a test act on any.
+    let madeUp: Bool
+    private var news: News?
+    /// An app that's opened from the Finder isn't told where `hey` and `claude` are.
+    private static let path = ["PATH": [NSHomeDirectory() + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].joined(separator: ":")]
+
     override init() {
-        // Only made-up mail for now: there's no way from here to the real helper.
-        let log = FileManager.default.temporaryDirectory.appending(path: "smew-made-up.log").path
-        var environment = ["SMEW_FAKE": "answers", "SMEW_LOG": log]
-        environment.merge(ProcessInfo.processInfo.environment.filter { ["SMEW_FAKE", "SMEW_LOG"].contains($0.key) }) { $1 }
-        let path = Bundle.main.url(forResource: "fake_helper", withExtension: nil)?.path ?? "rex/test/fake_helper"
-        desk = Desk(Store(helper: ProgramHelper(path: path, environment: environment)))
+        let given = ProcessInfo.processInfo.environment
+        let here = Bundle.main.resourcePath ?? "."
+        madeUp = given["SMEW_MADE_UP"] != nil || given["SMEW_LOOK"] != nil
+        if madeUp {
+            let log = FileManager.default.temporaryDirectory.appending(path: "smew-made-up.log").path
+            let environment = ["SMEW_FAKE": given["SMEW_FAKE"] ?? "answers", "SMEW_LOG": given["SMEW_LOG"] ?? log]
+            desk = Desk(Store(helper: ProgramHelper(path: here + "/fake_helper", environment: environment)))
+        } else {
+            desk = Desk(Store(helper: ProgramHelper(path: here + "/helper/smewmail", environment: Self.path)))
+        }
         super.init()
     }
 
@@ -51,6 +62,9 @@ import SwiftUI
             NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in MainActor.assumeIsolated { self.pressed(event) } ? nil : event } as Any,
         ]
         desk.store.refresh()
+        if !madeUp {
+            news = News(desk.store, command: ["hey", "watch", "--box", "imbox", "--json"], state: NSHomeDirectory() + "/.local/state/smew", environment: Self.path)
+        }
         Look.start(desk)
     }
     /// From the run loop itself. Asked from inside a task, quitting would wait for the
@@ -61,6 +75,7 @@ import SwiftUI
     /// What was just deleted or seen is still to be sent when the window goes.
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
         Task {
+            news?.stop()
             await desk.store.finish()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
