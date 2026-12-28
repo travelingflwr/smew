@@ -1,0 +1,12 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="Plumage.qml">Plumage.qml</file>
+        <file alias="RowCard.qml">RowCard.qml</file>
+        <file alias="WordButton.qml">WordButton.qml</file>
+        <file alias="LetterWindow.qml">LetterWindow.qml</file>
+        <file alias="smew.svg">../share/smew.svg</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/da.json">i18n/da.json</file>
+    </qresource>
+</RCC>

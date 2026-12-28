@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Smew
+Comment=What needs you, and what you can let go of
+Comment[da]=Hvad der har brug for dig, og hvad du kan give slip på
+Exec=smew
+Icon=smew
+Terminal=false
+Categories=Network;Email;
+Keywords=mail;email;hey;inbox;
+StartupWMClass=smew

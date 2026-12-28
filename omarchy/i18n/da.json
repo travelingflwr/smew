@@ -1,0 +1,8 @@
+{
+  "off": "Smew kan ikke hente din mail",
+  "quiet": "Intet har brug for dig",
+  "needs": { "one": "%1 har brug for dig", "other": "%1 har brug for dig" },
+  "trouble": { "one": "%1 med problemer", "other": "%1 med problemer" },
+  "moving": { "one": "%1 på vej", "other": "%1 på vej" },
+  "new": { "one": "%1 ikke sorteret endnu", "other": "%1 ikke sorteret endnu" }
+}

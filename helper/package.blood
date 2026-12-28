@@ -1,0 +1,6 @@
+Package {
+    name: "smewmail"
+    version: "0.1.0"
+    entry: "smewmail.main"
+    deps: [Dep { name: "html", source: .Blood }]
+}

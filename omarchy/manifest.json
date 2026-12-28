@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "travelingflwr.smew",
+  "name": "Smew",
+  "version": "1.0.0",
+  "author": "travelingflwr",
+  "description": "How many things need you, and a click to Smew",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": { "displayName": "Smew", "description": "How many things need you, and a click to Smew", "category": "Tools", "allowMultiple": false, "defaultSection": "right" }
+}

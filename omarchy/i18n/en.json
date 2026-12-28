@@ -1,0 +1,8 @@
+{
+  "off": "Smew can't get your mail",
+  "quiet": "Nothing needs you",
+  "needs": { "one": "%1 needs you", "other": "%1 need you" },
+  "trouble": { "one": "%1 in trouble", "other": "%1 in trouble" },
+  "moving": { "one": "%1 moving", "other": "%1 moving" },
+  "new": { "one": "%1 not sorted yet", "other": "%1 not sorted yet" }
+}

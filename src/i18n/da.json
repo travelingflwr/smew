@@ -1,0 +1,104 @@
+{
+  "%1  %2": "%1  %2",
+  "%1 and more": "%1 og flere",
+  "%1 · %2": "%1 · %2",
+  "%1 · not sure": "%1 · usikkert",
+  "%Ln emails about things that finished earlier": {
+    "one": "%Ln mail om noget, der blev færdigt tidligere",
+    "other": "%Ln mails om ting, der blev færdige tidligere"
+  },
+  "%Ln emails not sorted yet": {
+    "one": "%Ln mail er ikke sorteret endnu",
+    "other": "%Ln mails er ikke sorteret endnu"
+  },
+  "%Ln emails seen, now in All Mail.": {
+    "one": "%Ln mail set, nu i Al mail.",
+    "other": "%Ln mails set, nu i Al mail."
+  },
+  "%Ln newsletters": {
+    "one": "%Ln nyhedsbrev",
+    "other": "%Ln nyhedsbreve"
+  },
+  "%Ln notices": {
+    "one": "%Ln besked",
+    "other": "%Ln beskeder"
+  },
+  "%Ln offers": {
+    "one": "%Ln tilbud",
+    "other": "%Ln tilbud"
+  },
+  "%Lnd": {
+    "one": "%Ln d",
+    "other": "%Ln d"
+  },
+  "%Lnh": {
+    "one": "%Ln t",
+    "other": "%Ln t"
+  },
+  "%Lnm": {
+    "one": "%Ln min",
+    "other": "%Ln min"
+  },
+  "(no subject)": "(intet emne)",
+  "All Mail": "Al mail",
+  "All Mail, and back": "Al mail, og tilbage",
+  "Bigger or smaller text": "Større eller mindre tekst",
+  "Check for mail": "Tjek for mail",
+  "Claude couldn't sort the new mail. Trying again in 10 minutes.": "Claude kunne ikke sortere den nye mail. Prøver igen om 10 minutter.",
+  "Claude has read %Ln threads, worth $%1 at list price.": {
+    "one": "Claude har læst %Ln tråd for $%1 til listepris.",
+    "other": "Claude har læst %Ln tråde for $%1 til listepris."
+  },
+  "Claude is reading them…": "Claude læser dem…",
+  "Claude is reading…": "Claude læser…",
+  "Couldn't get mail from HEY.": "Kunne ikke hente mail fra HEY.",
+  "Couldn't get this from HEY.": "Kunne ikke hente dette fra HEY.",
+  "Delete it": "Slet det",
+  "Deleted %Ln emails.": {
+    "one": "Slettede %Ln mail.",
+    "other": "Slettede %Ln mails."
+  },
+  "Done": "Færdigt",
+  "Font and size": "Skrifttype og størrelse",
+  "Getting all your mail…": "Henter al din mail…",
+  "Getting it from HEY…": "Henter det fra HEY…",
+  "Getting your mail…": "Henter din mail…",
+  "HEY didn't do that, so it's back on the list.": "HEY gjorde det ikke, så det er tilbage på listen.",
+  "Keys": "Taster",
+  "Mark it as seen": "Markér det som set",
+  "Menu": "Menu",
+  "Moving": "På vej",
+  "Needs you": "Har brug for dig",
+  "New": "Nyt",
+  "Not read by Claude yet. Open them here, or check again.": "Claude har ikke læst dem endnu. Åbn dem her, eller tjek igen.",
+  "Not sure": "Usikkert",
+  "Nothing needs you, and there's nothing left to let go of.": "Intet har brug for dig, og der er ikke mere at give slip på.",
+  "Open it": "Åbn det",
+  "Pick something": "Vælg noget",
+  "Quiet": "Stille",
+  "Quit": "Afslut",
+  "Show or hide the keys": "Vis eller skjul tasterne",
+  "Size": "Størrelse",
+  "Smew's mail helper, smewmail, can't be started.": "Smews mailhjælper, smewmail, kan ikke startes.",
+  "Some of it just got new mail, so it stays.": "Noget af det har lige fået ny mail, så det bliver.",
+  "The list": "Listen",
+  "Trouble": "Problemer",
+  "Undo": "Fortryd",
+  "What Claude has cost": "Hvad Claude har kostet",
+  "all seen": "alle set",
+  "back to the list": "tilbage til listen",
+  "close": "luk",
+  "delete": "slet",
+  "delete %Ln": {
+    "one": "slet %Ln",
+    "other": "slet %Ln"
+  },
+  "delete all %Ln": {
+    "one": "slet alle %Ln",
+    "other": "slet alle %Ln"
+  },
+  "now": "nu",
+  "open": "åbn",
+  "seen": "set",
+  "undo": "fortryd"
+}

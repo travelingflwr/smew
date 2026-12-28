@@ -1,0 +1,104 @@
+{
+  "%1  %2": "%1  %2",
+  "%1 and more": "%1 and more",
+  "%1 · %2": "%1 · %2",
+  "%1 · not sure": "%1 · not sure",
+  "%Ln emails about things that finished earlier": {
+    "one": "%Ln email about something that finished earlier",
+    "other": "%Ln emails about things that finished earlier"
+  },
+  "%Ln emails not sorted yet": {
+    "one": "%Ln email not sorted yet",
+    "other": "%Ln emails not sorted yet"
+  },
+  "%Ln emails seen, now in All Mail.": {
+    "one": "%Ln email seen, now in All Mail.",
+    "other": "%Ln emails seen, now in All Mail."
+  },
+  "%Ln newsletters": {
+    "one": "%Ln newsletter",
+    "other": "%Ln newsletters"
+  },
+  "%Ln notices": {
+    "one": "%Ln notice",
+    "other": "%Ln notices"
+  },
+  "%Ln offers": {
+    "one": "%Ln offer",
+    "other": "%Ln offers"
+  },
+  "%Lnd": {
+    "one": "%Lnd",
+    "other": "%Lnd"
+  },
+  "%Lnh": {
+    "one": "%Lnh",
+    "other": "%Lnh"
+  },
+  "%Lnm": {
+    "one": "%Lnm",
+    "other": "%Lnm"
+  },
+  "(no subject)": "(no subject)",
+  "All Mail": "All Mail",
+  "All Mail, and back": "All Mail, and back",
+  "Bigger or smaller text": "Bigger or smaller text",
+  "Check for mail": "Check for mail",
+  "Claude couldn't sort the new mail. Trying again in 10 minutes.": "Claude couldn't sort the new mail. Trying again in 10 minutes.",
+  "Claude has read %Ln threads, worth $%1 at list price.": {
+    "one": "Claude has read %Ln thread, worth $%1 at list price.",
+    "other": "Claude has read %Ln threads, worth $%1 at list price."
+  },
+  "Claude is reading them…": "Claude is reading them…",
+  "Claude is reading…": "Claude is reading…",
+  "Couldn't get mail from HEY.": "Couldn't get mail from HEY.",
+  "Couldn't get this from HEY.": "Couldn't get this from HEY.",
+  "Delete it": "Delete it",
+  "Deleted %Ln emails.": {
+    "one": "Deleted %Ln email.",
+    "other": "Deleted %Ln emails."
+  },
+  "Done": "Done",
+  "Font and size": "Font and size",
+  "Getting all your mail…": "Getting all your mail…",
+  "Getting it from HEY…": "Getting it from HEY…",
+  "Getting your mail…": "Getting your mail…",
+  "HEY didn't do that, so it's back on the list.": "HEY didn't do that, so it's back on the list.",
+  "Keys": "Keys",
+  "Mark it as seen": "Mark it as seen",
+  "Menu": "Menu",
+  "Moving": "Moving",
+  "Needs you": "Needs you",
+  "New": "New",
+  "Not read by Claude yet. Open them here, or check again.": "Not read by Claude yet. Open them here, or check again.",
+  "Not sure": "Not sure",
+  "Nothing needs you, and there's nothing left to let go of.": "Nothing needs you, and there's nothing left to let go of.",
+  "Open it": "Open it",
+  "Pick something": "Pick something",
+  "Quiet": "Quiet",
+  "Quit": "Quit",
+  "Show or hide the keys": "Show or hide the keys",
+  "Size": "Size",
+  "Smew's mail helper, smewmail, can't be started.": "Smew's mail helper, smewmail, can't be started.",
+  "Some of it just got new mail, so it stays.": "Some of it just got new mail, so it stays.",
+  "The list": "The list",
+  "Trouble": "Trouble",
+  "Undo": "Undo",
+  "What Claude has cost": "What Claude has cost",
+  "all seen": "all seen",
+  "back to the list": "back to the list",
+  "close": "close",
+  "delete": "delete",
+  "delete %Ln": {
+    "one": "delete %Ln",
+    "other": "delete %Ln"
+  },
+  "delete all %Ln": {
+    "one": "delete all %Ln",
+    "other": "delete all %Ln"
+  },
+  "now": "now",
+  "open": "open",
+  "seen": "seen",
+  "undo": "undo"
+}

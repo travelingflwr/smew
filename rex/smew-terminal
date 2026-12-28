@@ -1,0 +1,283 @@
+#!/usr/bin/env luajit
+-- Shows Smew's Rex block in any terminal, for a Rex that has no Lua blocks yet
+-- (before 1.1). It stands in for the few parts of Rex that the block uses.
+--   rex/smew-terminal                    q quits
+--   rex/smew-terminal --shot 80 30 j r   prints the screen after those keys (NO_COLOR=1 for plain text)
+local ffi, bit = require("ffi"), require("bit")
+local pipe = io.popen('dirname "$(readlink -f "' .. arg[0] .. '")"')
+local root = pipe:read("*l"); pipe:close()
+package.path = root .. "/?.lua;" .. package.path
+
+local function code(c)
+  local b = c:byte()
+  if b < 128 then return b end
+  local n = b >= 240 and b - 240 or b >= 224 and b - 224 or b - 192
+  for i = 2, #c do n = n * 64 + c:byte(i) - 128 end
+  return n
+end
+local function cell(c)
+  local n = code(c)
+  if n == 0x200D or (n >= 0xFE00 and n <= 0xFE0F) or (n >= 0x300 and n <= 0x36F) then return 0 end
+  if (n >= 0x1100 and n <= 0x115F) or (n >= 0x2E80 and n <= 0xA4CF) or (n >= 0xAC00 and n <= 0xD7A3)
+    or (n >= 0xFF00 and n <= 0xFF60) or (n >= 0x1F300 and n <= 0x1FAFF) then return 2 end
+  return 1
+end
+local CHAR = "[%z\1-\127\194-\244][\128-\191]*"
+local function width(s) local n = 0; for c in s:gmatch(CHAR) do n = n + cell(c) end; return n end
+local function truncate(s, w, tail)
+  if width(s) <= w then return s end
+  local out, n = {}, width(tail or "")
+  for c in s:gmatch(CHAR) do
+    if n + cell(c) > w then break end
+    out[#out + 1], n = c, n + cell(c)
+  end
+  return table.concat(out) .. (tail or "")
+end
+
+local plain = os.getenv("NO_COLOR")
+local COLORS = { black = 30, red = 31, green = 32, yellow = 33, blue = 34, magenta = 35, cyan = 36, white = 37 }
+rex = {
+  text = { width = width, truncate = truncate, pad = function(s, w) return s .. (" "):rep(w - width(s)) end },
+  tui = { style = function(st)
+    local on = { 0 }
+    if st.bold then on[#on + 1] = 1 end
+    if st.dim then on[#on + 1] = 2 end
+    if st.italic then on[#on + 1] = 3 end
+    if st.reverse then on[#on + 1] = 7 end
+    if st.fg then on[#on + 1] = COLORS[st.fg] end
+    local start = "\27[" .. table.concat(on, ";") .. "m"
+    return function(s) return plain and s or start .. s .. "\27[0m" end
+  end },
+  block_type = function() return { on = {}, methods = {} } end,
+}
+
+-- A line of text to type in. Rex's own does more, such as moving the cursor.
+rex.tui.field = function(f)
+  return { text = f.text or "", key = function(self, ev)
+    if ev.key == "backspace" then self.text = self.text:gsub("[%z\1-\127\194-\244][\128-\191]*$", ""); return true end
+    if (ev.text or "") ~= "" then self.text = self.text .. ev.text; return true end
+    return false
+  end }
+end
+local function frame(w, h, out, left, top)
+  local f = { width = w, height = h }
+  function f:print(x, y, ...) out[#out + 1] = ("\27[%d;%dH"):format(top + y - 1, left + x - 1) .. table.concat({ ... }) end
+  function f:field(field)
+    local s = field.text
+    while width(s) > w - 1 do s = s:gsub("^[%z\1-\127\194-\244][\128-\191]*", "") end
+    self:print(1, 1, s .. (plain and "_" or "\27[7m \27[0m"))
+  end
+  function f:cut_top(n) return frame(w, n, out, left, top), frame(w, h - n, out, left, top + n) end
+  function f:cut_left(n) return frame(n, h, out, left, top), frame(w - n, h, out, left + n, top) end
+  return f
+end
+
+-- JSON, as much as the helper prints.
+local function decode(s)
+  local at = 1
+  local ESC = { n = "\n", t = "\t", r = "\r", b = "\b", f = "\f" }
+  local function utf(n)
+    if n < 128 then return string.char(n) end
+    if n < 2048 then return string.char(192 + math.floor(n / 64), 128 + n % 64) end
+    if n < 65536 then return string.char(224 + math.floor(n / 4096), 128 + math.floor(n / 64) % 64, 128 + n % 64) end
+    return string.char(240 + math.floor(n / 262144), 128 + math.floor(n / 4096) % 64, 128 + math.floor(n / 64) % 64, 128 + n % 64)
+  end
+  local value
+  local function skip() at = s:find("%S", at) or #s + 1 end
+  local function text()
+    local out = {}
+    at = at + 1
+    while true do
+      local plain_to = s:find('["\\]', at) or error("json: a string never ends")
+      out[#out + 1] = s:sub(at, plain_to - 1)
+      at = plain_to + 1
+      if s:sub(plain_to, plain_to) == '"' then return table.concat(out) end
+      local e = s:sub(at, at)
+      at = at + 1
+      if e == "u" then
+        local n = tonumber(s:sub(at, at + 3), 16); at = at + 4
+        if n >= 0xD800 and n < 0xDC00 and s:sub(at, at + 1) == "\\u" then
+          n = 0x10000 + (n - 0xD800) * 1024 + tonumber(s:sub(at + 2, at + 5), 16) - 0xDC00; at = at + 6
+        end
+        out[#out + 1] = utf(n)
+      else out[#out + 1] = ESC[e] or e end
+    end
+  end
+  local function list(close, each)
+    at = at + 1; skip()
+    if s:sub(at, at) == close then at = at + 1; return end
+    while true do
+      each(); skip()
+      local c = s:sub(at, at); at = at + 1
+      if c == close then return elseif c ~= "," then error("json: expected , at " .. at) end
+      skip()
+    end
+  end
+  function value()
+    skip()
+    local c = s:sub(at, at)
+    if c == '"' then return text() end
+    if c == "{" then
+      local t = {}
+      list("}", function() local k = text(); skip(); at = at + 1; t[k] = value() end)
+      return t
+    elseif c == "[" then
+      local t = {}
+      list("]", function() t[#t + 1] = value() end)
+      return t
+    end
+    for word, v in pairs{ ["true"] = true, ["false"] = false } do
+      if s:sub(at, at + #word - 1) == word then at = at + #word; return v end
+    end
+    if s:sub(at, at + 3) == "null" then at = at + 4; return nil end
+    local n = s:match("^-?%d+%.?%d*[eE]?[+-]?%d*", at) or error("json: what's this at " .. at)
+    at = at + #n
+    return tonumber(n)
+  end
+  return value()
+end
+rex.json = { decode = decode }
+rex.fs = { home_dir = function() return os.getenv("HOME") end }
+-- Programs run beside the screen, as in Rex: whoever asked waits, keys don't.
+-- What a program prints can be mail, so it goes to a folder only you can open.
+local jobs, tmp, made = {}, nil, 0
+local function spawn(fn, ...)
+  local co = coroutine.create(fn)
+  local ok, err = coroutine.resume(co, ...)
+  if not ok then error(err, 0) end
+  if coroutine.status(co) ~= "dead" then jobs[#jobs + 1] = co end
+end
+local function work()
+  local now = jobs
+  jobs = {}
+  for _, co in ipairs(now) do
+    local ok, err = coroutine.resume(co)
+    if not ok then error(err, 0) end
+    if coroutine.status(co) ~= "dead" then jobs[#jobs + 1] = co end
+  end
+end
+local function tidy() if tmp then os.execute("rm -rf '" .. tmp .. "'"); tmp = nil end end
+rex.exec = function(argv, opts)
+  if not tmp then
+    local p = io.popen("mktemp -d"); tmp = p:read("*l"); p:close()
+    if not tmp or tmp == "" then tmp = nil; return nil, "no place for temporary files" end
+  end
+  made = made + 1
+  local words, name = {}, tmp .. "/" .. made
+  for i, w in ipairs(argv) do words[i] = "'" .. w:gsub("'", "'\\''") .. "'" end
+  os.execute(("(timeout %d %s >'%s' 2>/dev/null; echo $? >'%s.tmp'; mv '%s.tmp' '%s.code') </dev/null >/dev/null 2>&1 &"):format(
+    opts and opts.timeout or 60, table.concat(words, " "), name, name, name, name))
+  local f
+  repeat coroutine.yield(); f = io.open(name .. ".code") until f
+  local status = tonumber(f:read("*l")); f:close()
+  f = io.open(name); local out = f:read("*a"); f:close()
+  os.remove(name); os.remove(name .. ".code")
+  return { stdout = out, ok = status == 0, code = status, timed_out = status == 124 }
+end
+SMEW_HELPER, SMEW_HOLD = os.getenv("SMEW_HELPER"), tonumber(os.getenv("SMEW_HOLD") or "")
+
+local Block = require("smew")[1]
+local timers, soon, dirty = {}, {}, true
+local self = setmetatable({ state = {}, cache = {}, redraw = function() dirty = true end,
+  every = function(_, seconds, fn) timers[#timers + 1] = { every = seconds, due = 0, fn = fn } end,
+  after = function(_, _, fn) soon[#soon + 1] = fn end }, { __index = Block })
+
+local function render(w, h)
+  local out = {}
+  Block.draw(self, frame(w, h, out, 1, 1))
+  return table.concat(out)
+end
+
+local function settle()
+  local now = soon
+  soon = {}
+  for _, fn in ipairs(now) do spawn(fn) end
+  work()
+end
+
+-- As Rex does it: the block sees a key first, then the method that has it.
+local function press(key, text)
+  if Block.key and Block.key(self, { key = key, text = text }) then return true end
+  for _, m in pairs(Block.methods) do
+    for _, k in ipairs(type(m.keys) == "table" and m.keys or { m.keys }) do
+      if k == key then
+        if not m.when or m.when(self) then spawn(m.run, self) end
+        return true
+      end
+    end
+  end
+end
+
+ffi.cdef[[ int usleep(unsigned int); ]]
+if arg[1] == "--shot" then
+  local w, h = tonumber(arg[2]), tonumber(arg[3])
+  local function rest()
+    render(w, h); settle()
+    for _ = 1, 4 do
+      for _, t in ipairs(timers) do spawn(t.fn) end
+      while #jobs > 0 do ffi.C.usleep(5000); work() end
+    end
+  end
+  rest()
+  for i = 4, #arg do
+    if not press(arg[i], #arg[i] == 1 and arg[i] or nil) then error("no such key: " .. arg[i]) end
+    rest()
+  end
+  io.write("\27[2J", render(w, h), ("\27[%d;1H\n"):format(h))
+  tidy()
+  return
+end
+
+ffi.cdef[[
+  int isatty(int); long read(int, void *, size_t); int ioctl(int, unsigned long, ...);
+  struct winsize { unsigned short rows, cols, x, y; };
+]]
+if ffi.C.isatty(0) == 0 or ffi.C.isatty(1) == 0 then error("smew: run this in a terminal") end
+local GET_SIZE = ffi.os == "OSX" and 0x40087468 or 0x5413
+local ws, buf = ffi.new("struct winsize"), ffi.new("char[256]")
+local function size() ffi.C.ioctl(1, GET_SIZE, ws); return ws.cols, ws.rows end
+
+local NAMES = { ["\27[A"] = "up", ["\27[B"] = "down", ["\27[C"] = "right", ["\27[D"] = "left", ["\27OA"] = "up", ["\27OB"] = "down",
+  ["\27OC"] = "right", ["\27OD"] = "left", ["\r"] = "enter", ["\n"] = "enter", ["\t"] = "tab", ["\127"] = "backspace", ["\27"] = "escape", [" "] = "space" }
+local running = true
+local function feed(s)
+  while s ~= "" do
+    local all, b, x, y, up = s:match("^(\27%[<(%d+);(%d+);(%d+)([Mm]))")
+    local one = all or s:match("^\27[%[O][%d;]*%a") or s:sub(1, 1)
+    s = s:sub(#one + 1)
+    if all then
+      b = tonumber(b)
+      local ev = { x = tonumber(x), y = tonumber(y) }
+      if b == 64 or b == 65 then ev.kind, ev.dy = "wheel", b == 65 and 1 or -1
+      elseif b >= 32 and b < 64 then ev.kind = "move"
+      elseif b == 0 and up == "M" then ev.kind, ev.button = "press", "left" end
+      if ev.kind then Block.on.mouse(self, ev) end
+    elseif one == "q" or one == "\3" then running = false
+    else
+      local more = one:byte() >= 194 and s:match("^[\128-\191]+") or "" -- the rest of a character
+      s, one = s:sub(#more + 1), one .. more
+      press(NAMES[one] or one, not NAMES[one] and one:byte() >= 32 and one or nil)
+    end
+  end
+end
+
+pipe = io.popen("stty -g </dev/tty"); local saved = pipe:read("*l"); pipe:close()
+os.execute("stty raw -echo min 0 time 1 </dev/tty")
+io.write("\27[?1049h\27[?25l\27[?1003h\27[?1006h")
+local ok, err = xpcall(function()
+  local w, h, clock = 0, 0, 0
+  while running do
+    local nw, nh = size()
+    if nw ~= w or nh ~= h then w, h, dirty = nw, nh, true; io.write("\27[2J") end
+    if dirty then dirty = false; io.write("\27[?2026h", render(w, h), "\27[?2026l"); io.flush() end
+    local n = tonumber(ffi.C.read(0, buf, 256)) -- waits up to a tenth of a second
+    if n > 0 then feed(ffi.string(buf, n)) end
+    settle()
+    clock = clock + 0.1 -- about: a read waits a tenth of a second, less when keys come
+    for _, t in ipairs(timers) do if clock >= t.due then t.due = clock + t.every; spawn(t.fn) end end
+  end
+end, debug.traceback)
+io.write("\27[?1006l\27[?1003l\27[?25h\27[?1049l"); io.flush()
+os.execute("stty " .. saved .. " </dev/tty")
+tidy()
+if not ok then io.stderr:write(err, "\n"); os.exit(1) end
