@@ -5,12 +5,14 @@ import Foundation
 /// `hey watch`, and other programs through the folders they write in.
 @MainActor public final class News {
     private let store: Store
+    /// Told of all of it too: whoever else shows this page.
+    public var tell: (_ mail: Bool) -> Void = { _ in }
     private let command: [String]
     private let environment: [String: String]
     private let retry: TimeInterval
     private var stdin: Pipe?
     private var folders: [String: DispatchSourceFileSystemObject] = [:]
-    private var watched: [(path: String, then: @MainActor @Sendable (Store) -> Void)] = []
+    private var watched: [(path: String, mail: Bool)] = []
     private var stopped = false
 
     /// `command` prints a line of JSON whenever HEY changes. `state` is the helper's
@@ -20,8 +22,8 @@ import Foundation
         if let state {
             // Where other programs can leave theirs.
             try? FileManager.default.createDirectory(atPath: state + "/things", withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            watched = [(state, { @MainActor in $0.soon() }), (state + "/things", { @MainActor in $0.soonAround() }),
-                       ((state as NSString).deletingLastPathComponent + "/agentpad/agents", { @MainActor in $0.soonAround() })]
+            watched = [(state, true), (state + "/things", false),
+                       ((state as NSString).deletingLastPathComponent + "/agentpad/agents", false)]
             follow()
         }
         listen()
@@ -57,7 +59,7 @@ import Foundation
     private func heard(_ change: String) {
         if stopped { return }
         if change == "ready" || change == "disconnected" { store.following = change == "ready" }
-        if change != "disconnected" { store.soon() }
+        if change != "disconnected" { store.soon(); tell(true) }
     }
 
     /// Closed by hand: the program holds on to its pipes for as long as it runs.
@@ -81,7 +83,7 @@ import Foundation
 
     /// The helper replaces its files whole, so it's the folders that are watched.
     private func follow() {
-        for (path, then) in watched where folders[path] == nil {
+        for (path, mail) in watched where folders[path] == nil {
             let file = open(path, O_EVTONLY)
             if file < 0 { continue }
             let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: file, eventMask: [.write, .delete, .rename], queue: .main)
@@ -89,7 +91,8 @@ import Foundation
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     if !source.data.intersection([.delete, .rename]).isEmpty { self.folders.removeValue(forKey: path)?.cancel() }
-                    then(self.store)
+                    if mail { self.store.soon() } else { self.store.soonAround() }
+                    self.tell(mail)
                 }
             }
             source.setCancelHandler { close(file) }

@@ -7,6 +7,7 @@ public enum Verb: String, Sendable { case seen, delete, send }
 public enum Trouble: Sendable {
     case helper // it can't be started
     case hey // no mail from HEY
+    case away // the Mac can't be reached
     case claude // it couldn't sort
     case undone // what was decided wasn't done
     case news // some of it got new mail, so it was left alone
@@ -107,13 +108,20 @@ public final class Store {
 
     // ------------------------------------------------------------- asking
 
-    private struct Answer<T> { var value: T?; var missing = false }
+    private struct Answer<T> {
+        var value: T?
+        var missing = false
+        var away = false
+        var from = Date()
+        var trouble: Trouble { away ? .away : missing ? .helper : .hey }
+    }
 
     private func ask<T: Decodable>(_ type: T.Type, _ words: [String], _ input: Data = Data(), timeout: TimeInterval) async -> Answer<T> {
         switch await helper.ask(words, input: input, timeout: timeout) {
         case .said(let data): Answer(value: try? JSONDecoder().decode(T.self, from: data))
         case .failed: Answer()
         case .missing: Answer(missing: true)
+        case .away(let data, let at): Answer(value: data.flatMap { try? JSONDecoder().decode(T.self, from: $0) }, away: true, from: at ?? Date())
         }
     }
 
@@ -134,7 +142,7 @@ public final class Store {
         if place == .all {
             Task {
                 let answer = await ask(Listing.self, ["all"], timeout: 60)
-                if let value = answer.value { everything = value.items } else { trouble = answer.missing ? .helper : .hey }
+                if let value = answer.value { everything = value.items } else { trouble = answer.trouble }
                 rebuild()
             }
         }
@@ -142,23 +150,33 @@ public final class Store {
             let answer = await ask(Listing.self, ["list"], timeout: 30)
             refreshing = false
             if let value = answer.value {
-                take(value)
+                take(value, from: answer.from)
                 // What was said about a decision stays until the next one.
-                if trouble == .hey || trouble == .helper { trouble = nil }
+                if answer.away { trouble = trouble ?? .away } else if [.hey, .helper, .away].contains(trouble) { trouble = nil }
             } else {
-                trouble = answer.missing ? .helper : .hey
+                trouble = answer.trouble
             }
             if again {
                 again = false
                 refresh()
-            } else if answer.value != nil, retrySort == nil {
+            } else if answer.value != nil, !answer.away, retrySort == nil {
                 sortNew()
             }
         }
     }
 
+    /// What a phone hears from the Mac.
+    public func heard(_ what: Heard) {
+        following = what != .down
+        switch what {
+        case .up, .mail: soon()
+        case .around: soonAround()
+        case .down: break
+        }
+    }
+
     /// News comes in bursts: a thread that arrives is added, then updated.
-    func soon() {
+    public func soon() {
         refreshSoon?.cancel()
         refreshSoon = later(1) { $0.refresh() }
     }
@@ -178,17 +196,19 @@ public final class Store {
         if let githubAsked, Date().timeIntervalSince(githubAsked) < 300 { return }
         githubAsked = Date()
         Task {
-            guard let things = await ask(Things.self, ["github"], timeout: 30).value else { return }
+            let answer = await ask(Things.self, ["github"], timeout: 30)
+            if answer.value == nil || answer.away { githubAsked = nil } // so it's asked again next time
+            guard let things = answer.value else { return }
             github = things.things
             rebuild()
         }
     }
 
-    private func take(_ listing: Listing) {
+    private func take(_ listing: Listing, from: Date = Date()) {
         known.items = listing.items
         left = listing.left ?? 0
         loaded = true
-        checked = Date()
+        checked = from
         rebuild()
     }
 
@@ -202,7 +222,7 @@ public final class Store {
             sorting = false
             if let value = answer.value { take(value) }
             if answer.value == nil || left >= before {
-                trouble = .claude
+                trouble = answer.away ? .away : .claude
                 retrySort = later(600) { $0.retrySort = nil; $0.sortNew() }
                 return
             }

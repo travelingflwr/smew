@@ -4,7 +4,8 @@ import SmewViews
 /// Shows the app without anybody at it, as OMARCHY_LOOK_* do for the Omarchy one.
 /// SMEW_LOOK is where the picture goes, SMEW_LOOK_SIZE the window's size, and
 /// SMEW_LOOK_DO what happens first: keys, `point:ID`, and `swipe:DISTANCE`,
-/// `flick:DISTANCE` (fast) or `hold:DISTANCE` (not let go of), as trackpad events. The
+/// `flick:DISTANCE` (fast) or `hold:DISTANCE` (not let go of), as trackpad events, or
+/// `invite:FILE` for a phone's code, and `wait:SECONDS`. The
 /// distance is what the trackpad says; the row moves less.
 @MainActor enum Look {
     static func start(_ desk: Desk) {
@@ -21,6 +22,11 @@ import SmewViews
                 switch parts[0] {
                 case "point": desk.hovered = parts[1]
                 case "swipe", "hold", "flick": await swipe(Double(parts[1]) ?? 0, steps: parts[0] == "flick" ? 8 : 40, letGo: parts[0] != "hold")
+                // Lets a phone in without a camera. There's only made-up mail here.
+                case "invite":
+                    desk.showLink()
+                    desk.phones?.add()
+                    try? desk.phones?.invite?.url.absoluteString.write(toFile: parts[1], atomically: true, encoding: .utf8)
                 case "wait": try? await Task.sleep(for: .seconds(Double(parts[1]) ?? 1))
                 default: _ = desk.key(step)
                 }

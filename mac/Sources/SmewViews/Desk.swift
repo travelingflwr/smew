@@ -25,7 +25,7 @@ struct Stop: Equatable, Identifiable {
 /// keyboard all end up here.
 @MainActor @Observable
 public final class Desk {
-    enum Sheet: Equatable { case menu, why(Row), rules, fonts, keys }
+    enum Sheet: Equatable { case menu, why(Row), rules, fonts, keys, link }
     struct Swipe: Equatable { var id: String; var x: CGFloat; var gone = false }
 
     public let store: Store
@@ -33,6 +33,21 @@ public final class Desk {
     public var quit: (() -> Void)?
     /// A small bump under the finger when a swipe reaches another word.
     @ObservationIgnored public var tick: () -> Void = {}
+
+    #if os(macOS)
+    /// The phones that may come in, on a Mac.
+    @ObservationIgnored public var phones: Phones?
+    #endif
+    /// The Mac that mail comes from, on a phone.
+    @ObservationIgnored public var pairing: Pairing?
+    public func showLink() { sheet = .link }
+    var hasLink: Bool {
+        #if os(macOS)
+        phones != nil
+        #else
+        pairing != nil
+        #endif
+    }
 
     static let header = "header"
     var picked: String?

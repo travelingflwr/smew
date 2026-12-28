@@ -1,12 +1,14 @@
 # Smew for iPhone and iPad
 
-One app over `mac/`'s SmewCore and SmewViews, for iOS 27. For now it only has mail that
-nobody sent (`MadeUpHelper`): how it gets the page from the Mac isn't built yet.
+One app over `mac/`'s SmewCore and SmewViews, for iOS 27. It shows mail
+that nobody sent (`MadeUpHelper`) until it's paired with Smew on a Mac, and then that
+Mac's page (`MacHelper`). How they talk is in `docs/native.md`.
 
     bin/project         # the icon and Smew.xcodeproj; needs xcodegen
     xcodebuild -project Smew.xcodeproj -scheme Smew \
       -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd build-for-testing
     bin/test SIMULATOR  # real gestures and keys, with pictures in build/SIMULATOR
+    bin/pair SIMULATOR SMEW.APP # pairs with a Mac app on made-up mail; needs Tailscale
 
 - iPad: landscape first, on its keyboard. The pointer, two fingers on the trackpad and
   every key do what they do on a Mac. `Keyed` lists the keys when ⌘ is held.

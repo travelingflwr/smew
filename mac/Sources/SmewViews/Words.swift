@@ -66,16 +66,20 @@ enum Words {
         return minutes < 1 ? "now" : minutes < 60 ? "\(minutes)m" : minutes < 1440 ? "\(minutes / 60)h" : "\(minutes / 1440)d"
     }
 
-    static func trouble(_ trouble: Trouble) -> String {
+    static func trouble(_ trouble: Trouble, from: Date? = nil) -> String {
         switch trouble {
         case .helper: "Smew's mail helper, smewmail, can't be started."
         case .hey: "Couldn't get mail from HEY."
+        case .away: from.map { "Can't reach your Mac. This is from \(clock($0))." } ?? "Can't reach your Mac. Is Tailscale on?"
         case .claude: "Claude couldn't sort the new mail. Trying again in 10 minutes."
         case .undone: "HEY didn't do that, so it's back on the list."
         case .unsent: "HEY didn't say it was sent. Look in All Mail before you send it again."
         case .rules: "Smew couldn't keep that rule."
         case .news: "Some of it just got new mail, so it stays."
         }
+    }
+    private static func clock(_ at: Date) -> String {
+        Calendar.current.isDateInToday(at) ? at.formatted(date: .omitted, time: .shortened) : at.formatted(.dateTime.weekday().hour().minute())
     }
     static func held(_ held: Held) -> String {
         switch held.verb {

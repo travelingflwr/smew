@@ -146,7 +146,7 @@ public struct SmewView: View {
                 if let held = store.held {
                     Text(Words.held(held)).lineLimit(1)
                 } else if let trouble = store.trouble {
-                    Text(Words.trouble(trouble)).foregroundStyle(Plumage.red)
+                    Text(Words.trouble(trouble, from: store.checked)).foregroundStyle(Plumage.red)
                 } else if desk.costsShown, let costs = store.costs {
                     Text("Claude has read \(Words.count(costs.threads, "thread", "threads")), worth \(costs.usd.formatted(.currency(code: "USD"))) at list price.")
                 }

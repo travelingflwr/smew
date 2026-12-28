@@ -1,0 +1,17 @@
+#!/bin/bash
+# Pairs a Simulator with a Mac app that shows made-up mail: bin/pair SIMULATOR SMEW.APP
+# Needs Tailscale on. The Smew you use isn't touched: made-up mail has its own port.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+out="$PWD/build/pair"; rm -rf "$out"; mkdir -p "$out"
+xcrun simctl terminate "$1" com.travelingflwr.smew 2>/dev/null
+xcrun simctl keychain "$1" reset # an earlier run can have left a Mac in it
+SMEW_LOOK="$out/mac.png" SMEW_LOOK_DO="invite:$out/code wait:150" SMEW_LOOK_SIZE=760x880 SMEW_LOG="$out/log" "$2/Contents/MacOS/Smew" >"$out/mac.txt" 2>&1 &
+mac=$!
+trap 'kill $mac 2>/dev/null' EXIT
+for _ in $(seq 40); do [ -s "$out/code" ] && break; sleep 0.25; done
+TEST_RUNNER_SMEW_INVITE="$(cat "$out/code")" xcodebuild -project Smew.xcodeproj -scheme Smew -destination "id=$1" -derivedDataPath build/dd \
+  -resultBundlePath "$out/result.xcresult" -parallel-testing-enabled NO -only-testing:SmewUITests/PairTests test-without-building 2>&1 \
+  | grep --line-buffered -E "error:|Test Case.*(passed|failed|skipped)|\*\* TEST"
+xcrun xcresulttool export attachments --path "$out/result.xcresult" --output-path "$out/pictures" >/dev/null
+echo "what the Mac was asked to do:"; grep -vE '^(list|sort|around|github)' "$out/log" 2>/dev/null

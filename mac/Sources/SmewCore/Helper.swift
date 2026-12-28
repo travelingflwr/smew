@@ -1,7 +1,7 @@
 import Foundation
 
-/// Whoever knows about the mail. On a Mac that's a program; on a phone it will be
-/// the Mac. Nothing else in Smew knows the difference.
+/// Whoever knows about the mail. On a Mac that's a program; on a phone it's the
+/// Mac. Nothing else in Smew knows the difference.
 public protocol Helper: Sendable {
     func ask(_ words: [String], input: Data, timeout: TimeInterval) async -> Reply
 }
@@ -10,6 +10,7 @@ public enum Reply: Sendable {
     case said(Data)
     case failed
     case missing // it can't be started
+    case away(Data?, Date?) // the Mac can't be reached: what it said last, and when
 }
 
 #if os(macOS)

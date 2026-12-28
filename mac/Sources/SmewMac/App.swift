@@ -31,21 +31,36 @@ import SwiftUI
     /// test must never have real mail in it, nor a test act on any.
     let madeUp: Bool
     private var news: News?
+    private var phones: Phones?
     /// An app that's opened from the Finder isn't told where `hey` and `claude` are.
     private static let path = ["PATH": [NSHomeDirectory() + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].joined(separator: ":")]
 
     override init() {
         let given = ProcessInfo.processInfo.environment
         let here = Bundle.main.resourcePath ?? "."
+        let helper: OneSorter
         madeUp = given["SMEW_MADE_UP"] != nil || given["SMEW_LOOK"] != nil
         if madeUp {
+            // Silly mail, unless it's for a test that needs the other kind.
+            let test = given["SMEW_LOOK"] != nil || given["SMEW_FAKE"] != nil
             let log = FileManager.default.temporaryDirectory.appending(path: "smew-made-up.log").path
             let environment = ["SMEW_FAKE": given["SMEW_FAKE"] ?? "answers", "SMEW_LOG": given["SMEW_LOG"] ?? log]
-            desk = Desk(Store(helper: ProgramHelper(path: here + "/fake_helper", environment: environment)))
+            helper = OneSorter(test ? ProgramHelper(path: here + "/fake_helper", environment: environment) : MadeUpHelper())
         } else {
-            desk = Desk(Store(helper: ProgramHelper(path: here + "/helper/smewmail", environment: Self.path)))
+            helper = OneSorter(ProgramHelper(path: here + "/helper/smewmail", environment: Self.path))
         }
+        desk = Desk(Store(helper: helper))
         super.init()
+        // Made-up mail has its own phones, so that it never ends up on a real one's list.
+        let name = Host.current().localizedName ?? "Your Mac"
+        var place = URL.applicationSupportDirectory.appending(path: madeUp ? "Smew/made-up-phones.json" : "Smew/phones.json")
+        if given["SMEW_LOOK"] != nil { place = FileManager.default.temporaryDirectory.appending(path: "smew-phones-\(UUID().uuidString).json") }
+        if given["SMEW_LOOK"] == nil || given["SMEW_LOOK_DO"]?.contains("invite:") == true {
+            let phones = Phones(helper: helper, file: place, name: name, port: madeUp ? 47378 : 47377, madeUp: madeUp)
+            phones.acted = { [store = desk.store] in store.soon() }
+            desk.phones = phones
+            self.phones = phones
+        }
     }
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -60,6 +75,7 @@ import SwiftUI
         desk.store.refresh()
         if !madeUp {
             news = News(desk.store, command: ["hey", "watch", "--box", "imbox", "--json"], state: NSHomeDirectory() + "/.local/state/smew", environment: Self.path)
+            news?.tell = { [weak self] mail in self?.phones?.tell(mail: mail) }
         }
         Look.start(desk)
     }
@@ -73,6 +89,7 @@ import SwiftUI
         Task {
             news?.stop()
             await desk.store.finish()
+            phones?.stop()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

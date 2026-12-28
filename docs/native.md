@@ -58,17 +58,31 @@ same mail. Fine for a start; it needs an answer before both are used every day.
 
 ## Still open
 
-1. **How the phone and iPad get the page.** They can't run `hey` or Claude Code, and
-   don't need to: the owner's Mac is always on, so the Mac app reads the mail and they
-   show what it knows, over the owner's private network (Tailscale). No server for now;
-   the owner may want one later. Not needed for the first Mac app, but keep what fetches
-   and decides apart from the views, so it can answer another device too. How they talk
-   isn't designed yet. Never open it to the internet.
+1. **How the phone and iPad get the page.** Built: see below. Never open it to the
+   internet.
 2. **SwiftUI or Qt on the Mac?** SwiftUI over the helper would share its views with
    iPhone and iPad; the Qt app would be quicker but less at home. Proposal: SwiftUI.
 3. **Touch has no pointing.** Proposal: answers stay visible as chips, a tap opens, a
    swipe is seen, a long press has why and delete.
 4. **Notifications.** Proposal: only for Needs you and Trouble.
+
+## How a phone gets the page
+
+The Mac app reads, sorts and sends; a phone runs the same `Store` over `MacHelper`, which
+has the Mac run the helper's commands. No server.
+
+- **The door** (`Phones`, `Gate`). There is none until a phone is asked for. It's on the
+  Mac's Tailscale address only, port 47377, and takes callers from Tailscale only.
+- **The wire** (`Wire`). TLS 1.2 with a key that both ends have, one per phone. Without
+  one, nothing is answered.
+- **Pairing.** The Mac shows a code with a key that works once, for five minutes. The
+  phone's camera opens Smew, which asks before it says a word, and swaps that key for one
+  that was never on a screen. The phone keeps it in its keychain, the Mac in
+  `~/Library/Application Support/Smew/phones.json`, for its owner only.
+- **What a phone may ask** is a short list (`Phones.limit`). Terminals aren't on it.
+- **Sorting** is paid for once: whoever asks meanwhile gets the same answer.
+- **Without the Mac** a phone shows the last page it saw and how old that is. What was
+  decided comes back on the list, and nothing that may have been done is sent twice.
 
 ## Testing
 

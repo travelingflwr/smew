@@ -1,0 +1,253 @@
+#if os(macOS)
+import Foundation
+import Network
+import Observation
+
+/// Claude is paid for every read, so whoever asks while mail is being sorted waits,
+/// and gets what the first one paid for.
+public actor OneSorter: Helper {
+    private let helper: any Helper
+    private var sorting: Task<Reply, Never>?
+    public init(_ helper: any Helper) { self.helper = helper }
+
+    public func ask(_ words: [String], input: Data, timeout: TimeInterval) async -> Reply {
+        if words != ["sort"] { return await helper.ask(words, input: input, timeout: timeout) }
+        if let sorting { return await sorting.value }
+        let task = Task { [helper] in await helper.ask(words, input: input, timeout: timeout) }
+        sorting = task
+        let reply = await task.value
+        sorting = nil
+        return reply
+    }
+}
+
+/// The owner's phone and iPad, and the door they come in by. There's no door until
+/// one of them is asked for, it's only on Tailscale, and it's shut when the last one goes.
+@MainActor @Observable public final class Phones {
+    public struct Phone: Codable, Identifiable, Sendable { public var id, name: String; var key: Data; public var added: Date }
+    public enum Door: Sendable { case shut, opening, open, noTailscale, stuck }
+
+    public private(set) var phones: [Phone] = []
+    public private(set) var here: Set<String> = []
+    public private(set) var invite: Invite?
+    public private(set) var door = Door.shut
+    /// Told after a phone decided something, so that this computer looks too.
+    @ObservationIgnored public var acted: () -> Void = {}
+
+    @ObservationIgnored private let helper: any Helper
+    @ObservationIgnored private let file: URL
+    @ObservationIgnored private let name: String
+    @ObservationIgnored private let port: UInt16
+    @ObservationIgnored private let madeUp: Bool
+    @ObservationIgnored private let address: () -> String?
+    @ObservationIgnored private var listener: NWListener?
+    @ObservationIgnored private var gate: Gate?
+    @ObservationIgnored private var at: String?
+    @ObservationIgnored private var turn = 0
+    @ObservationIgnored private var wires: [ObjectIdentifier: (wire: Wire, phone: String?)] = [:]
+    @ObservationIgnored private var expiry: Task<Void, Never>?
+    @ObservationIgnored private var looking: Task<Void, Never>?
+
+    public init(helper: any Helper, file: URL, name: String, port: UInt16, madeUp: Bool, address: @escaping () -> String? = Tailnet.address) {
+        (self.helper, self.file, self.name, self.port, self.madeUp, self.address) = (helper, file, name, port, madeUp, address)
+        if let data = try? Data(contentsOf: file), let kept = try? JSONDecoder().decode([Phone].self, from: data) { phones = kept }
+        open()
+    }
+
+    // ------------------------------------------------------------- letting in
+
+    /// A key that lets one phone in, once, for a few minutes.
+    public func add(for seconds: TimeInterval = 300) {
+        guard let host = address() else { door = .noTailscale; return }
+        invite = Invite(name: name, host: host, port: port, id: UUID().uuidString, key: Wire.newKey())
+        expiry?.cancel()
+        expiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.takeBack() }
+        }
+        open()
+    }
+    public func takeBack() {
+        if invite == nil { return }
+        expiry?.cancel()
+        invite = nil
+        open()
+    }
+    /// It can't come back, and if it's here now it's shown out.
+    public func remove(_ id: String) {
+        phones.removeAll { $0.id == id }
+        try? keep()
+        for one in wires.values where one.phone == id { one.wire.close() }
+        open()
+    }
+    private func keep() throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Readable by nobody else from the moment it's there.
+        let new = file.appendingPathExtension("new")
+        try? FileManager.default.removeItem(at: new)
+        guard FileManager.default.createFile(atPath: new.path, contents: try JSONEncoder().encode(phones), attributes: [.posixPermissions: 0o600]),
+              rename(new.path, file.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    // --------------------------------------------------------------- the door
+
+    /// Opens it with the keys there are now. Those who are in already stay.
+    private func open() {
+        turn += 1
+        let mine = turn
+        let keys = phones.map { Key(id: $0.id, key: $0.key) } + (invite.map { [Key(id: $0.id, key: $0.key)] } ?? [])
+        if keys.isEmpty { return close(.shut) }
+        look()
+        guard let host = address() else { return close(.noTailscale) }
+        if host != at { close(.opening) }
+        door = .opening
+        // This address and no other: not the home network, and not the internet.
+        if gate == nil {
+            gate = Gate(host: host, port: port) { Tailnet.contains($0) || !Tailnet.contains(host) }
+            at = host
+        }
+        // The one with the keys is on this computer, wherever there's room.
+        let how = Wire.parameters(keys)
+        how.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        guard gate != nil, let new = try? NWListener(using: how) else { return stuck(mine) }
+        listener?.cancel()
+        listener = new
+        new.stateUpdateHandler = { [weak self] state in
+            MainActor.assumeIsolated {
+                guard let self, self.turn == mine else { return }
+                switch state {
+                case .ready:
+                    self.gate?.lead(to: new.port?.rawValue ?? 0)
+                    self.door = .open
+                case .failed, .waiting: self.stuck(mine)
+                default: break
+                }
+            }
+        }
+        new.newConnectionHandler = { [weak self] connection in
+            MainActor.assumeIsolated { if let self { self.arrived(connection) } else { connection.cancel() } }
+        }
+        new.start(queue: .main)
+        // A key that was removed or used up is refused from now on, not from when the new one is ready.
+        gate?.lead(to: 0)
+    }
+    private func close(_ why: Door) {
+        door = why
+        gate?.close()
+        listener?.cancel()
+        (gate, listener, at) = (nil, nil, nil)
+        if why == .shut { looking?.cancel(); looking = nil }
+    }
+    private func stuck(_ mine: Int) {
+        if turn != mine { return }
+        close(.stuck)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            if let self, turn == mine { open() }
+        }
+    }
+    /// Tailscale is turned off and on, and its address can change.
+    private func look() {
+        if looking != nil { return }
+        looking = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                guard let self, !Task.isCancelled else { return }
+                if address() != at { open() }
+            }
+        }
+    }
+
+    private func arrived(_ connection: NWConnection) {
+        let wire = Wire(connection)
+        wires[ObjectIdentifier(wire)] = (wire, nil)
+        Task {
+            try? await serve(wire)
+            wire.close()
+            wires[ObjectIdentifier(wire)] = nil
+            here = Set(wires.values.compactMap(\.phone))
+        }
+    }
+
+    private func serve(_ wire: Wire) async throws {
+        try await wire.open(within: 10)
+        let limit = Task { try await Task.sleep(for: .seconds(10)); wire.close() }
+        defer { limit.cancel() }
+        let hello = try await wire.hear(Asked.self)
+        limit.cancel()
+        guard let id = hello.hello else { return }
+        if let invite, id == invite.id {
+            // The code was on a screen, so it's swapped for a key that never was.
+            let said = (hello.name ?? "").filter { !$0.isNewline }.prefix(40)
+            let phone = Phone(id: UUID().uuidString, name: said.isEmpty ? "A phone" : String(said), key: Wire.newKey(), added: Date())
+            self.invite = nil
+            expiry?.cancel()
+            phones.append(phone)
+            do { try keep() } catch { phones.removeLast(); open(); throw error }
+            open()
+            // It comes back with the new key at once, so the door has to know that one first.
+            for _ in 0..<60 where door != .open { try await Task.sleep(for: .milliseconds(50)) }
+            try await wire.say(Told(n: hello.n, kind: .hello, id: phone.id, key: phone.key, name: name, madeUp: madeUp))
+            _ = try? await wire.hear(Asked.self) // until it hangs up
+            return
+        }
+        guard phones.contains(where: { $0.id == id }) else { return }
+        wires[ObjectIdentifier(wire)]?.phone = id
+        here.insert(id)
+        try await wire.say(Told(n: hello.n, kind: .hello, name: name, madeUp: madeUp))
+        while true {
+            let asked = try await wire.hear(Asked.self)
+            Task {
+                // It may have been removed since.
+                guard phones.contains(where: { $0.id == id }) else { return wire.close() }
+                try? await wire.say(await answer(asked))
+            }
+        }
+    }
+
+    private func answer(_ asked: Asked) async -> Told {
+        if asked.words.isEmpty { return Told(n: asked.n, kind: .said) } // are you there?
+        guard let limit = Self.limit(asked.words), asked.input.count < 1 << 20 else { return Told(n: asked.n, kind: .failed) }
+        let reply = await helper.ask(asked.words, input: asked.input, timeout: limit)
+        if ["seen", "delete", "send", "rule", "forget"].contains(asked.words[0]) { acted(); tell() }
+        return switch reply {
+        case .said(let data): Told(n: asked.n, kind: .said, data: data)
+        case .failed, .away: Told(n: asked.n, kind: .failed)
+        case .missing: Told(n: asked.n, kind: .missing)
+        }
+    }
+
+    /// All that a phone can ask for, and how long it may take. Anything else, like
+    /// showing a terminal on this computer, isn't for a phone.
+    nonisolated static func limit(_ words: [String]) -> TimeInterval? {
+        guard let first = words.first else { return nil }
+        let rest = words.dropFirst()
+        let number = rest.count == 1 && rest.first!.count < 20 && !rest.first!.isEmpty && rest.first!.allSatisfy { $0.isASCII && $0.isNumber }
+        switch first {
+        case "list", "github": return rest.isEmpty ? 30 : nil
+        case "all": return rest.isEmpty ? 60 : nil
+        case "around", "rules", "costs": return rest.isEmpty ? 10 : nil
+        case "sort": return rest.isEmpty ? 180 : nil
+        case "rule": return rest.isEmpty ? 150 : nil
+        case "read": return number ? 30 : nil
+        case "draft", "forget": return number ? 150 : nil
+        case "send": return rest.count == 1 ? 60 : nil
+        case "seen", "delete": return rest.isEmpty || rest.count > 2000 ? nil : 60
+        default: return nil
+        }
+    }
+
+    /// There may be news: whoever is here looks again.
+    public func tell(mail: Bool = true) {
+        for one in wires.values where one.phone != nil { Task { try? await one.wire.say(Told(kind: mail ? .news : .around)) } }
+    }
+
+    public func stop() {
+        turn += 1
+        looking?.cancel()
+        expiry?.cancel()
+        close(.shut)
+        for one in wires.values { one.wire.close() }
+    }
+}
+#endif

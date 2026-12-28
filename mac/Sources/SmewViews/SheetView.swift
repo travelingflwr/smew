@@ -23,6 +23,7 @@ struct SheetView: View {
             case .rules: rules
             case .fonts: fonts
             case .keys: keys
+            case .link: link
             }
         }
         .padding((size * 0.8).rounded())
@@ -40,8 +41,16 @@ struct SheetView: View {
         if !store.idle.isEmpty { Entry("Let go of what's done or quiet", "L", desk) { store.letGo() } }
         Entry("What you taught Smew", "", desk) { store.fetchRules(); desk.sheet = .rules }
         Entry("What Claude has cost", "", desk) { store.fetchCosts(); desk.costsShown = true }
+        if desk.hasLink { Entry(desk.pairing == nil ? "Your phone and iPad" : "Your Mac", "", desk) { desk.sheet = .link } }
         Entry("Font and size", "F", desk) { desk.sheet = .fonts }
         Entry(roomy ? "Swipes" : "Keys and swipes", "?", desk) { desk.sheet = .keys }
+    }
+
+    @ViewBuilder private var link: some View {
+        if let pairing = desk.pairing { PairingView(pairing: pairing, desk: desk) }
+        #if os(macOS)
+        if let phones = desk.phones { PhonesView(phones: phones, desk: desk).onDisappear { phones.takeBack() } }
+        #endif
     }
 
     /// Why a row is where it is, and the place to say it should be otherwise.
