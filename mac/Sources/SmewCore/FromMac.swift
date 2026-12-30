@@ -21,10 +21,11 @@ public struct Mac: Codable, Equatable, Sendable {
     }
 }
 
-/// The helper of a phone: it has the Mac do everything. When the Mac can't be
+/// The helper of a phone, and of the window on the Mac: it has the server do everything. When the Mac can't be
 /// reached, it knows the last page it saw and says how old that is.
 public actor MacHelper: Helper {
-    private let mac: Mac
+    private let dial: @Sendable () -> Wire
+    private let hello: String
     /// Where the last page is kept, if it is.
     private let last: URL?
     private let news: @Sendable (Heard) -> Void
@@ -36,8 +37,16 @@ public actor MacHelper: Helper {
     private var staying: Task<Void, Never>?
 
     public init(_ mac: Mac, last: URL? = nil, news: @escaping @Sendable (Heard) -> Void = { _ in }) {
-        (self.mac, self.last, self.news) = (mac, last, news)
+        dial = { Wire(host: mac.host, port: mac.port, key: Key(id: mac.id, key: mac.key)) }
+        (hello, self.last, self.news) = (mac.id, last, news)
     }
+    /// The server on this same Mac.
+    public init(socket: URL, news: @escaping @Sendable (Heard) -> Void = { _ in }) {
+        dial = { Wire(socket: socket) }
+        (hello, last, self.news) = ("window", nil, news)
+    }
+    /// Which server is at the other end, once there has been one.
+    public private(set) var build: String?
 
     public func ask(_ words: [String], input: Data, timeout: TimeInterval) async -> Reply {
         // After a sleep a line can look fine and be dead. That's found out before
@@ -74,14 +83,15 @@ public actor MacHelper: Helper {
         // Several ask at once, so the line is there before any of them goes on.
         let task = Task {
             defer { opening = nil }
-            let wire = Wire(host: mac.host, port: mac.port, key: Key(id: mac.id, key: mac.key))
+            let wire = dial()
             do {
                 try await wire.open(within: 6)
                 let limit = Task { try await Task.sleep(for: .seconds(6)); wire.close() }
                 defer { limit.cancel() }
-                try await wire.say(Asked(n: 0, hello: mac.id))
-                guard try await wire.hear(Told.self).kind == .hello else { throw Wire.Problem.closed }
-                (self.wire, heardAt) = (wire, Date())
+                try await wire.say(Asked(n: 0, hello: hello))
+                let told = try await wire.hear(Told.self)
+                guard told.kind == .hello else { throw Wire.Problem.closed }
+                (self.wire, heardAt, build) = (wire, Date(), told.build)
                 Task { await listen(wire) }
                 news(.up)
                 return wire
@@ -100,6 +110,7 @@ public actor MacHelper: Helper {
             switch told.kind {
             case .news: news(.mail)
             case .around: news(.around)
+            case .devices: news(.devices)
             default: waiting.removeValue(forKey: told.n)?.done.resume(returning: told)
             }
         }

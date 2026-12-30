@@ -26,8 +26,9 @@ import SmewViews
                 // Lets a phone in without a camera. There's only made-up mail here.
                 case "invite":
                     desk.showLink()
-                    desk.phones?.add()
-                    try? desk.phones?.invite?.url.absoluteString.write(toFile: parts[1], atomically: true, encoding: .utf8)
+                    desk.devices?.add()
+                    for _ in 0..<40 where desk.devices?.invite == nil { try? await Task.sleep(for: .seconds(0.1)) }
+                    try? desk.devices?.invite?.absoluteString.write(toFile: parts[1], atomically: true, encoding: .utf8)
                 // Words for what is being written: `to:`, `subject:` or `text:`, with _ for a space.
                 case "to": desk.to = parts[1].replacingOccurrences(of: "_", with: " ")
                 case "subject": desk.written?.subject = parts[1].replacingOccurrences(of: "_", with: " ")

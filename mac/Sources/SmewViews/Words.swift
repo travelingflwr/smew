@@ -70,7 +70,11 @@ enum Words {
         switch trouble {
         case .helper: "Smew's mail helper, smewmail, can't be started."
         case .hey: "Couldn't get mail from HEY."
+        #if os(macOS)
+        case .away: "Smew's server isn't running. Open Smew again to start it."
+        #else
         case .away: from.map { "Can't reach your Mac. This is from \(clock($0))." } ?? "Can't reach your Mac. Is Tailscale on?"
+        #endif
         case .claude: "Claude couldn't sort the new mail. Trying again in 10 minutes."
         case .undone: "HEY didn't do that, so it's back on the list."
         case .unsent: "HEY didn't say it was sent. Look in All Mail before you send it again."

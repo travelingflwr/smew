@@ -203,11 +203,11 @@ public final class Store {
 
     /// What a phone hears from the Mac.
     public func heard(_ what: Heard) {
-        following = what != .down
+        if what != .devices { following = what != .down }
         switch what {
         case .up, .mail: soon()
         case .around: soonAround()
-        case .down: break
+        case .down, .devices: break
         }
     }
 

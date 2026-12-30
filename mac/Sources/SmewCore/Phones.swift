@@ -25,12 +25,12 @@ public actor OneSorter: Helper {
 /// one of them is asked for, it's only on Tailscale, and it's shut when the last one goes.
 @MainActor @Observable public final class Phones {
     public struct Phone: Codable, Identifiable, Sendable { public var id, name: String; var key: Data; public var added: Date }
-    public enum Door: Sendable { case shut, opening, open, noTailscale, stuck }
+    public typealias Door = Devices.Door
 
-    public private(set) var phones: [Phone] = []
-    public private(set) var here: Set<String> = []
-    public private(set) var invite: Invite?
-    public private(set) var door = Door.shut
+    public private(set) var phones: [Phone] = [] { didSet { changed() } }
+    public private(set) var here: Set<String> = [] { didSet { if here != oldValue { changed() } } }
+    public private(set) var invite: Invite? { didSet { changed() } }
+    public private(set) var door = Door.shut { didSet { if door != oldValue { changed() } } }
     /// Told after a phone decided something, so that this computer looks too.
     @ObservationIgnored public var acted: () -> Void = {}
 
@@ -45,10 +45,14 @@ public actor OneSorter: Helper {
     @ObservationIgnored private var at: String?
     @ObservationIgnored private var turn = 0
     @ObservationIgnored private var wires: [ObjectIdentifier: (wire: Wire, phone: String?)] = [:]
+    @ObservationIgnored private var windows: NWListener?
+    @ObservationIgnored private let build: String
+    @ObservationIgnored private var busy = 0
     @ObservationIgnored private var expiry: Task<Void, Never>?
     @ObservationIgnored private var looking: Task<Void, Never>?
 
-    public init(helper: any Helper, file: URL, name: String, port: UInt16, madeUp: Bool, address: @escaping () -> String? = Tailnet.address) {
+    public init(helper: any Helper, file: URL, name: String, port: UInt16, madeUp: Bool, build: String = "", address: @escaping () -> String? = Tailnet.address) {
+        self.build = build
         (self.helper, self.file, self.name, self.port, self.madeUp, self.address) = (helper, file, name, port, madeUp, address)
         if let data = try? Data(contentsOf: file), let kept = try? JSONDecoder().decode([Phone].self, from: data) { phones = kept }
         open()
@@ -158,14 +162,14 @@ public actor OneSorter: Helper {
         }
     }
 
-    private func arrived(_ connection: NWConnection) {
+    private func arrived(_ connection: NWConnection, window: Bool = false) {
         let wire = Wire(connection)
         wires[ObjectIdentifier(wire)] = (wire, nil)
         Task {
-            try? await serve(wire)
+            if window { try? await serveWindow(wire) } else { try? await serve(wire) }
             wire.close()
             wires[ObjectIdentifier(wire)] = nil
-            here = Set(wires.values.compactMap(\.phone))
+            here = Set(wires.values.compactMap(\.phone)).subtracting([Self.window])
         }
     }
 
@@ -208,6 +212,11 @@ public actor OneSorter: Helper {
     private func answer(_ asked: Asked) async -> Told {
         if asked.words.isEmpty { return Told(n: asked.n, kind: .said) } // are you there?
         guard let limit = Self.limit(asked.words), asked.input.count < 1 << 20 else { return Told(n: asked.n, kind: .failed) }
+        return await ask(asked, limit)
+    }
+    private func ask(_ asked: Asked, _ limit: TimeInterval) async -> Told {
+        busy += 1
+        defer { busy -= 1 }
         let reply = await helper.ask(asked.words, input: asked.input, timeout: limit)
         if ["seen", "delete", "send", "reply", "forward", "compose", "rule", "forget"].contains(asked.words[0]) { acted(); tell() }
         return switch reply {
@@ -243,6 +252,71 @@ public actor OneSorter: Helper {
         }
     }
 
+    // ------------------------------------------------- windows on this Mac
+
+    static let window = "window"
+
+    /// Lets this Mac's own windows in, through a file in a folder that's only the
+    /// owner's. No key is needed: whoever can open it could read the mail anyway.
+    public func letWindowsIn(at socket: URL) throws {
+        let folder = socket.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard chmod(folder.path, 0o700) == 0 else { throw CocoaError(.fileWriteNoPermission) }
+        unlink(socket.path) // from a server that was stopped
+        let how = NWParameters.tcp
+        how.requiredLocalEndpoint = .unix(path: socket.path)
+        let new = try NWListener(using: how)
+        new.newConnectionHandler = { [weak self] connection in
+            MainActor.assumeIsolated { if let self { self.arrived(connection, window: true) } else { connection.cancel() } }
+        }
+        new.start(queue: .main)
+        windows = new
+    }
+
+    private func serveWindow(_ wire: Wire) async throws {
+        try await wire.open(within: 10)
+        let hello = try await wire.hear(Asked.self)
+        guard hello.hello == Self.window else { return }
+        wires[ObjectIdentifier(wire)]?.phone = Self.window
+        try await wire.say(Told(n: hello.n, kind: .hello, name: name, madeUp: madeUp, build: build))
+        while true {
+            let asked = try await wire.hear(Asked.self)
+            Task { try? await wire.say(await answerWindow(asked)) }
+        }
+    }
+
+    /// A window can do what a phone can, and what only concerns this Mac.
+    private func answerWindow(_ asked: Asked) async -> Told {
+        switch asked.words.first {
+        case "devices":
+            switch asked.words.dropFirst().first {
+            case "add": add()
+            case "takeback": takeBack()
+            case "remove": if asked.words.count == 3 { remove(asked.words[2]) }
+            default: break
+            }
+            let now = Devices.Now(devices: phones.map { .init(id: $0.id, name: $0.name, here: here.contains($0.id)) }, invite: invite?.url, door: door)
+            return Told(n: asked.n, kind: .said, data: (try? JSONEncoder().encode(now)) ?? Data())
+        case "go" where asked.words.count == 2 && !asked.words[1].hasPrefix("-"): return await ask(asked, 10)
+        case "leave": // for a newer one: launchd starts it again
+            Task { try? await Task.sleep(for: .milliseconds(200)); leave() }
+            return Told(n: asked.n, kind: .said)
+        default: return await answer(asked)
+        }
+    }
+    /// Told when a window asks the server to make room for a newer one.
+    @ObservationIgnored public var leave: () -> Void = {}
+
+    private func changed() {
+        for one in wires.values where one.phone == Self.window { Task { try? await one.wire.say(Told(kind: .devices)) } }
+    }
+
+    /// Waits for what is on its way to HEY, so that stopping never cuts it off.
+    public func finish(within seconds: TimeInterval = 60) async {
+        let end = Date().addingTimeInterval(seconds)
+        while busy > 0, Date() < end { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
     /// There may be news: whoever is here looks again.
     public func tell(mail: Bool = true) {
         for one in wires.values where one.phone != nil { Task { try? await one.wire.say(Told(kind: mail ? .news : .around)) } }
@@ -253,6 +327,7 @@ public actor OneSorter: Helper {
         looking?.cancel()
         expiry?.cancel()
         close(.shut)
+        windows?.cancel()
         for one in wires.values { one.wire.close() }
     }
 }

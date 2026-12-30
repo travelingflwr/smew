@@ -63,7 +63,8 @@ public enum Tailnet {
 
 /// What a phone hears without asking: the line is up or down, there may be new mail,
 /// or something else moved, like an agent.
-public enum Heard: Sendable { case up, down, mail, around }
+/// On the Mac itself also: who may come in has changed.
+public enum Heard: Sendable { case up, down, mail, around, devices }
 
 struct Key: Sendable { var id: String; var key: Data }
 
@@ -77,7 +78,7 @@ struct Asked: Codable, Sendable {
     var input = Data()
 }
 struct Told: Codable, Sendable {
-    enum Kind: String, Codable, Sendable { case hello, said, failed, missing, news, around }
+    enum Kind: String, Codable, Sendable { case hello, said, failed, missing, news, around, devices }
     var n = 0
     var kind: Kind
     var data = Data()
@@ -85,6 +86,7 @@ struct Told: Codable, Sendable {
     var key: Data?
     var name: String?
     var madeUp: Bool?
+    var build: String? // which server this is, for a window on the same Mac
 }
 
 /// One connection. TLS with a key that both ends already have: whoever doesn't have
@@ -98,6 +100,9 @@ final class Wire: Sendable {
     convenience init(host: String, port: UInt16, key: Key) {
         self.init(NWConnection(host: .init(host), port: .init(rawValue: port)!, using: Self.parameters([key])))
     }
+
+    /// To the server on this Mac, through a file that only the owner can open.
+    convenience init(socket: URL) { self.init(NWConnection(to: .unix(path: socket.path), using: .tcp)) }
 
     static func parameters(_ keys: [Key]) -> NWParameters {
         let tls = NWProtocolTLS.Options()

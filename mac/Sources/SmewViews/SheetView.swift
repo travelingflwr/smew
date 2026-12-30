@@ -50,7 +50,7 @@ struct SheetView: View {
     @ViewBuilder private var link: some View {
         if let pairing = desk.pairing { PairingView(pairing: pairing, desk: desk) }
         #if os(macOS)
-        if let phones = desk.phones { PhonesView(phones: phones, desk: desk).onDisappear { phones.takeBack() } }
+        if let devices = desk.devices { DevicesView(devices: devices, desk: desk).onAppear { devices.look() }.onDisappear { devices.takeBack() } }
         #endif
     }
 

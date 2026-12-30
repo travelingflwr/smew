@@ -10,6 +10,7 @@ import SwiftUI
         Window("Smew", id: "smew") {
             SmewView(desk: shell.desk, madeUp: shell.madeUp)
                 .frame(minWidth: 380, minHeight: 360)
+                .onOpenURL { shell.opened($0) }
         }
         .defaultSize(width: 760, height: 880)
         .windowStyle(.hiddenTitleBar)
@@ -27,39 +28,33 @@ import SwiftUI
     private enum Way { case none, undecided, across, down }
     private var way = Way.none
 
-    /// With SMEW_MADE_UP, and always when nobody is at the window: a picture made for a
-    /// test must never have real mail in it, nor a test act on any.
+    /// None of it is real: see Server.
     let madeUp: Bool
-    private var news: News?
-    private var phones: Phones?
-    /// An app that's opened from the Finder isn't told where `hey` and `claude` are.
-    private static let path = ["PATH": [NSHomeDirectory() + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].joined(separator: ":")]
+    /// Its own, and only for made-up mail. The real one is in the menu bar.
+    private let own: Server?
+    private let line: MacHelper
 
     override init() {
         let given = ProcessInfo.processInfo.environment
-        let here = Bundle.main.resourcePath ?? "."
-        let helper: OneSorter
         madeUp = given["SMEW_MADE_UP"] != nil || given["SMEW_LOOK"] != nil
-        if madeUp {
-            // Silly mail, unless it's for a test that needs the other kind.
-            let test = given["SMEW_LOOK"] != nil || given["SMEW_FAKE"] != nil
-            let log = FileManager.default.temporaryDirectory.appending(path: "smew-made-up.log").path
-            let environment = ["SMEW_FAKE": given["SMEW_FAKE"] ?? "answers", "SMEW_LOG": given["SMEW_LOG"] ?? log]
-            helper = OneSorter(test ? ProgramHelper(path: here + "/fake_helper", environment: environment) : MadeUpHelper())
-        } else {
-            helper = OneSorter(ProgramHelper(path: here + "/helper/smewmail", environment: Self.path))
+        if !madeUp, given["SMEW_ONLY_TO"] != nil {
+            // It's the server that sends, and it wouldn't know.
+            FileHandle.standardError.write(Data("SMEW_ONLY_TO has to be set for the server: launchctl setenv SMEW_ONLY_TO ADDRESS, quit Smew in the menu bar, and open it again.\n".utf8))
+            exit(1)
         }
-        desk = Desk(Store(helper: helper))
+        own = madeUp ? try? Server(resources: Bundle.main.resourceURL ?? URL(filePath: ".")) : nil
+        let hear = Ears()
+        line = MacHelper(socket: own?.socket ?? Server.socket) { heard in Task { @MainActor in hear.heard(heard) } }
+        desk = Desk(Store(helper: line))
+        desk.devices = Devices(line)
         super.init()
-        // Made-up mail has its own phones, so that it never ends up on a real one's list.
-        let name = Host.current().localizedName ?? "Your Mac"
-        var place = URL.applicationSupportDirectory.appending(path: madeUp ? "Smew/made-up-phones.json" : "Smew/phones.json")
-        if given["SMEW_LOOK"] != nil { place = FileManager.default.temporaryDirectory.appending(path: "smew-phones-\(UUID().uuidString).json") }
-        if given["SMEW_LOOK"] == nil || given["SMEW_LOOK_DO"]?.contains("invite:") == true {
-            let phones = Phones(helper: helper, file: place, name: name, port: madeUp ? 47378 : 47377, madeUp: madeUp)
-            phones.acted = { [store = desk.store] in store.soon() }
-            desk.phones = phones
-            self.phones = phones
+        hear.desk = desk
+    }
+    @MainActor private final class Ears {
+        weak var desk: Desk?
+        func heard(_ what: Heard) {
+            desk?.store.heard(what)
+            if what == .devices { desk?.devices?.look() }
         }
     }
 
@@ -72,13 +67,17 @@ import SwiftUI
             NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in MainActor.assumeIsolated { self.swiped(event) } ? nil : event } as Any,
             NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in MainActor.assumeIsolated { self.pressed(event) } ? nil : event } as Any,
         ]
-        desk.store.refresh()
-        if !madeUp {
-            news = News(desk.store, command: ["hey", "watch", "--box", "imbox", "--json"], state: NSHomeDirectory() + "/.local/state/smew", environment: Self.path)
-            news?.tell = { [weak self] mail in self?.phones?.tell(mail: mail) }
+        Task {
+            if !madeUp { await Launch.start() }
+            await line.stay(true)
+            desk.store.refresh()
+            if !madeUp { await Launch.renew(line) }
         }
         Look.start(desk)
     }
+    /// From the menu bar: a new letter.
+    func opened(_ url: URL) { if url.scheme == "smew", url.host() == "write" { desk.store.compose() } }
+
     /// From the run loop itself. Asked from inside a task, quitting would wait for the
     /// main queue while holding it, and what was decided last would never be sent.
     static func quit() { RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } } }
@@ -87,9 +86,9 @@ import SwiftUI
     /// What was just deleted or seen is still to be sent when the window goes.
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
         Task {
-            news?.stop()
             await desk.store.finish()
-            phones?.stop()
+            await line.stay(false)
+            await own?.finish()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

@@ -67,10 +67,26 @@ same mail. Fine for a start; it needs an answer before both are used every day.
    swipe is seen, a long press has why and delete.
 4. **Notifications.** Proposal: only for Needs you and Trouble.
 
+## The server, and the window on it
+
+`SmewServer` lives in the Mac's menu bar, from login on. It does all the work: mail,
+sorting, sending, and letting devices in. The window is a client like a phone is, so
+closing it drops nobody.
+
+- **Where it is**: an app of its own inside `Smew.app`. Opening the window writes a login
+  job (`Launch`) that starts it, and starts it again after a crash, but not after it was
+  told to quit.
+- **How the window talks to it** (`Phones.letWindowsIn`): the same messages as a phone's,
+  over a socket in `~/Library/Application Support/Smew`, a folder for its owner only. No
+  key is needed there. A window may also decide who comes in; a phone may not.
+- **A new version**: the window sees that the server is an older build and asks it to
+  leave. It finishes what it was sending first.
+- **Made-up mail** never goes near it: such a window has a server of its own inside it.
+
 ## How a phone gets the page
 
-The Mac app reads, sorts and sends; a phone runs the same `Store` over `MacHelper`, which
-has the Mac run the helper's commands. No server.
+Smew's server on the Mac reads, sorts and sends; a phone runs the same `Store` over `MacHelper`, which
+has the Mac run the helper's commands. Nothing of it is in a cloud.
 
 - **The door** (`Phones`, `Gate`). There is none until a phone is asked for. It's on the
   Mac's Tailscale address only, port 47377, and takes callers from Tailscale only.

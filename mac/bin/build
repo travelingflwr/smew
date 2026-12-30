@@ -5,16 +5,23 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
 [ -x ../helper/smewmail ] || { echo "Build the helper first: (cd helper && blood build -o smewmail)" >&2; exit 1; }
 swift build -c release --product SmewMac
+swift build -c release --product SmewServer
 app="${1:-$here/build}/Smew.app" # another folder leaves the one in use alone
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/SmewMac" "$app/Contents/MacOS/Smew"
 cp Info.plist "$app/Contents/Info.plist"
+# The server: an app of its own in this one, as it lives in the menu bar.
+server="$app/Contents/Library/LoginItems/SmewServer.app"
+mkdir -p "$server/Contents/MacOS" "$server/Contents/Resources"
+cp "$(swift build -c release --show-bin-path)/SmewServer" "$server/Contents/MacOS/SmewServer"
+cp Server.plist "$server/Contents/Info.plist"
 cp ../rex/test/fake_helper "$app/Contents/Resources/"
 # The helper reads what it tells Claude from the files beside it.
 mkdir "$app/Contents/Resources/helper"
 cp ../helper/smewmail ../helper/{sorter,writer,starter}.{txt,json} "$app/Contents/Resources/helper/"
 swift icon.swift ../share/smew.svg build/smew.iconset
 iconutil -c icns build/smew.iconset -o "$app/Contents/Resources/Smew.icns"
-codesign --force --sign - "$app/Contents/Resources/helper/smewmail" "$app"
+cp "$app/Contents/Resources/Smew.icns" "$server/Contents/Resources/"
+codesign --force --sign - "$app/Contents/Resources/helper/smewmail" "$server" "$app"
 echo "$app"

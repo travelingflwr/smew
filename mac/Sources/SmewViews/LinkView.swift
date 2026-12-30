@@ -57,8 +57,8 @@ struct PairingView: View {
 
 #if os(macOS)
 /// Pairing from the Mac's side: who may come in, and the code for one more.
-struct PhonesView: View {
-    let phones: Phones
+struct DevicesView: View {
+    let devices: Devices
     let desk: Desk
     private var type: Type { desk.type }
     private var size: CGFloat { type.size }
@@ -66,17 +66,17 @@ struct PhonesView: View {
 
     var body: some View {
         Text("Your other devices").bold()
-        ForEach(phones.phones) { phone in
+        ForEach(devices.devices) { device in
             HStack(spacing: 0) {
-                Text(phone.name)
-                Text(phones.here.contains(phone.id) ? "  ● here now" : "").foregroundStyle(Plumage.green)
+                Text(device.name)
+                Text(device.here ? "  ● here now" : "").foregroundStyle(Plumage.green)
                 Spacer(minLength: size)
-                WordButton(word: "remove", tone: Plumage.red, type: type) { phones.remove(phone.id) }
+                WordButton(word: "remove", tone: Plumage.red, type: type) { devices.remove(device.id) }
             }
             .frame(maxWidth: size * 40)
         }
-        if let invite = phones.invite {
-            if let code = Self.code(invite.url.absoluteString) {
+        if let invite = devices.invite {
+            if let code = Self.code(invite.absoluteString) {
                 Image(decorative: code, scale: 1).interpolation(.none).resizable().frame(width: size * 22, height: size * 22)
                     .accessibilityElement().accessibilityLabel("A code to scan with your phone's camera")
             }
@@ -85,19 +85,19 @@ struct PhonesView: View {
                 Text(copied ? "Copied. Paste it in a terminal there." : "A computer has no camera:").foregroundStyle(Plumage.soft)
                 WordButton(word: copied ? "copy again" : "copy a command for it", type: type) {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString("~/.local/lib/smew/smew-link pair '\(invite.url.absoluteString)'", forType: .string)
+                    NSPasteboard.general.setString("~/.local/lib/smew/smew-link pair '\(invite.absoluteString)'", forType: .string)
                     copied = true
                 }
             }
         }
-        switch phones.door {
+        switch devices.door {
         case .noTailscale: Text("Tailscale is off on this Mac, so nobody can come in.").foregroundStyle(Plumage.red)
         case .stuck: Text("Something else is using Smew's place on Tailscale.").foregroundStyle(Plumage.red)
         case .open, .opening: Text("Open to these devices only, and only over Tailscale.").foregroundStyle(Plumage.dim)
         case .shut: Text("Nothing can reach Smew on this Mac until you add one.").foregroundStyle(Plumage.dim)
         }
         HStack(spacing: 0) {
-            if phones.invite == nil { WordButton(word: "add one", type: type) { phones.add() } }
+            if devices.invite == nil { WordButton(word: "add one", type: type) { devices.add() } }
             WordButton(word: "close", type: type) { desk.sheet = nil }
         }
     }

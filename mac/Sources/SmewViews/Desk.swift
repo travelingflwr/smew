@@ -35,15 +35,15 @@ public final class Desk {
     @ObservationIgnored public var tick: () -> Void = {}
 
     #if os(macOS)
-    /// The phones that may come in, on a Mac.
-    @ObservationIgnored public var phones: Phones?
+    /// The devices that may come in, on a Mac.
+    @ObservationIgnored public var devices: Devices?
     #endif
     /// The Mac that mail comes from, on a phone.
     @ObservationIgnored public var pairing: Pairing?
     public func showLink() { sheet = .link }
     var hasLink: Bool {
         #if os(macOS)
-        phones != nil
+        devices != nil
         #else
         pairing != nil
         #endif

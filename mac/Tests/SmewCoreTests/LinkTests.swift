@@ -58,6 +58,61 @@ import Testing
         #expect(said(await MacHelper(mac).ask(["list"], input: Data(), timeout: 5)))
     }
 
+    // The window on the Mac itself.
+    func window(_ phones: Phones, _ heard: @escaping @Sendable (Heard) -> Void = { _ in }) throws -> MacHelper {
+        let socket = URL(filePath: "/tmp/smew-\(UUID().uuidString.prefix(8))/s")
+        try phones.letWindowsIn(at: socket)
+        #expect(try FileManager.default.attributesOfItem(atPath: socket.deletingLastPathComponent().path)[.posixPermissions] as? Int == 0o700)
+        return MacHelper(socket: socket, news: heard)
+    }
+
+    @Test func aWindowNeedsNoKeyAndOpensNoDoor() async throws {
+        let (phones, _) = door()
+        let window = try window(phones)
+        #expect(said(await window.ask(["list"], input: Data(), timeout: 5)))
+        #expect(await window.build == "")
+        #expect(phones.door == .shut && phones.here.isEmpty)
+        // The rest is as closed as it is for a phone.
+        #expect(!said(await window.ask(["rm", "-rf"], input: Data(), timeout: 5)))
+        #expect(!said(await window.ask(["go", "-x"], input: Data(), timeout: 5)))
+        phones.stop()
+        #expect(away(await window.ask(["list"], input: Data(), timeout: 5)) != nil)
+    }
+
+    @Test func aWindowDecidesWhoComesInAndAPhoneDoesNot() async throws {
+        let (phones, _) = door()
+        let devices = Devices(try window(phones))
+        devices.add()
+        try await until { devices.invite != nil }
+        let mac = try await Mac.pair(try #require(Invite(devices.invite!, local: true)), as: "Test Phone")
+        devices.look()
+        try await until { devices.devices.map(\.name) == ["Test Phone"] && devices.invite == nil }
+        try await until { phones.door == .open }
+        let phone = MacHelper(mac)
+        #expect(said(await phone.ask(["list"], input: Data(), timeout: 5)))
+        for words in [["devices"], ["devices", "add"], ["go", "block"], ["leave"]] { #expect(!said(await phone.ask(words, input: Data(), timeout: 5))) }
+        devices.look()
+        try await until { devices.devices.first?.here == true }
+        devices.remove(devices.devices[0].id)
+        try await until { devices.devices.isEmpty }
+        #expect(phones.phones.isEmpty)
+    }
+
+    @Test func aWindowHearsOfNewDevicesAndAsksForANewerServer() async throws {
+        let (phones, _) = door()
+        let heard = Heards()
+        let window = try window(phones) { what in Task { @MainActor in heard.add(what) } }
+        #expect(said(await window.ask(["devices", "add"], input: Data(), timeout: 5)))
+        try await until { heard.all.contains(.devices) }
+        phones.tell()
+        try await until { heard.all.contains(.mail) }
+        var left = false
+        phones.leave = { left = true }
+        #expect(said(await window.ask(["leave"], input: Data(), timeout: 5)))
+        try await until { left }
+    }
+    @MainActor final class Heards { var all: [Heard] = []; func add(_ one: Heard) { all.append(one) } }
+
     @Test func aCodeRunsOut() async throws {
         let (phones, _) = door()
         phones.add(for: 0.3)
