@@ -15,8 +15,10 @@ struct Item: Decodable, Sendable {
     var who, title, at: String
     var unseen: Bool
     var verdict: Verdict?
+    /// Empty for mail, "text" for a conversation.
+    var source: String
 
-    enum CodingKeys: CodingKey { case id, topic, who, title, at, unseen, verdict }
+    enum CodingKeys: CodingKey { case id, topic, who, title, at, unseen, verdict, source }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(Int.self, forKey: .id)
@@ -26,6 +28,7 @@ struct Item: Decodable, Sendable {
         at = c.get(.at, or: "")
         unseen = c.get(.unseen, or: false)
         verdict = c.get(.verdict, or: nil)
+        source = c.get(.source, or: "")
     }
 }
 
@@ -107,10 +110,16 @@ public enum Address {
     public static func split(_ text: String) -> [String] {
         text.split(whereSeparator: { ",;\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
+    /// A phone number, which only a conversation has: the server sends to nobody else.
+    static func isNumber(_ text: Substring) -> Bool {
+        let digits = text.hasPrefix("+") ? text.dropFirst() : text
+        return (3...15).contains(digits.count) && digits.allSatisfy { $0.isASCII && $0.isNumber }
+    }
     /// The same as the helper's `address` and `plain_address`, which have the last word.
     public static func good(_ text: String) -> Bool {
         var plain = Substring(text)
         if let open = text.lastIndex(of: "<"), text.hasSuffix(">") { plain = text[text.index(after: open)...].dropLast() }
+        if isNumber(plain) { return true }
         let halves = plain.split(separator: "@", omittingEmptySubsequences: false)
         return halves.count == 2 && !halves[0].isEmpty && halves[1].contains(".") && !halves[1].hasPrefix(".") && !halves[1].hasSuffix(".")
             && !plain.hasPrefix("-") && !plain.contains { $0.isWhitespace || ",;<>\"".contains($0) }
@@ -128,8 +137,10 @@ struct Evidence: Sendable {
     var topic: Int
     var at: Date?
     var unseen: Bool
+    var isText = false
 
     init(_ item: Item) {
+        isText = item.source == "text"
         mark = "\(item.id)@\(item.at)"
         who = item.who
         title = item.title

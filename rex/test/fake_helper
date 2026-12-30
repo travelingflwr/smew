@@ -47,6 +47,10 @@ if verb in ("around", "github"):
 if verb == "draft":
     words = sys.stdin.read(); log("draft " + sys.argv[2] + " " + words)
     print(json.dumps({"text": words + ".\n\nSee you there!", "subject": "Re: Cabin", "from": "me@example.com", "to": ["Maren Holt <maren@example.com>"], "cc": []})); sys.exit()
+if verb == "sort-texts":
+    print(json.dumps({"verdicts": [{"topic": t["topic"], "status": "needs", "what": "Bread or peas?", "detail": "At the pond shop now, and the goose at the till is staring", "when": "today", "thing": "", "kind": "", "sure": True, "why": "A question for you", "waiting": "", "interrupt": "", "answers": ["Bread", "Peas"]} for t in json.load(sys.stdin)["threads"]]})); sys.exit()
+if verb == "draft-text":
+    print(json.dumps({"text": json.load(sys.stdin)["words"] + " please!"})); sys.exit()
 if verb == "envelope":
     print(json.dumps({"text": "", "subject": "Re: Cabin", "from": "me@example.com", "to": ["Maren Holt <maren@example.com>"], "cc": []})); sys.exit()
 if verb == "write":

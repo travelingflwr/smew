@@ -19,6 +19,8 @@ public enum Trouble: Sendable {
 /// Mail being written: an answer, a letter passed on, or a new one. Only `sendDraft`
 /// sends one, as it was shown.
 public struct Draft: Equatable, Sendable {
+    /// An answer in a conversation, not mail.
+    public var isText: Bool { row?.isText == true }
     public enum Step: Sendable { case ask, writing, ready, trouble }
     public enum Kind: Sendable { case answer, forward, new }
     public var kind = Kind.answer
@@ -493,7 +495,7 @@ public final class Store {
         return draft
     }
     public var canAnswer: Bool { begin(.answer) != nil }
-    public var canForward: Bool { begin(.forward) != nil }
+    public var canForward: Bool { letter?.row.isText != true && begin(.forward) != nil }
 
     /// An answer that the owner writes: HEY only says who it goes to.
     public func answerByHand() {

@@ -34,18 +34,21 @@ import Observation
         public var ask: @Sendable () async -> Bool
         public var find: @Sendable (String) -> [Card]
         public var cards: @Sendable ([String]) -> [Card]
+        /// Whose address or number it is.
+        public var who: @Sendable (String) -> Person?
         public init(access: @escaping @Sendable () -> Access, ask: @escaping @Sendable () async -> Bool,
-                    find: @escaping @Sendable (String) -> [Card], cards: @escaping @Sendable ([String]) -> [Card]) {
-            (self.access, self.ask, self.find, self.cards) = (access, ask, find, cards)
+                    find: @escaping @Sendable (String) -> [Card], cards: @escaping @Sendable ([String]) -> [Card], who: @escaping @Sendable (String) -> Person?) {
+            (self.access, self.ask, self.find, self.cards, self.who) = (access, ask, find, cards, who)
         }
-        public static let none = Book(access: { .no }, ask: { false }, find: { _ in [] }, cards: { _ in [] })
+        public static let none = Book(access: { .no }, ask: { false }, find: { _ in [] }, cards: { _ in [] }, who: { _ in nil })
         /// For made-up mail.
-        static let madeUp: Book = {
-            let cards = [Card(Person(id: "duck", name: "Sir Quacksalot"), emails: ["quack@example.com"], numbers: ["+1 505 555 0100"]),
-                         Card(Person(id: "kraken", name: "Kim the Kraken"), emails: ["kim@example.com", "kraken@example.com"], numbers: [])]
-            return Book(access: { .yes }, ask: { true }, find: { text in cards.filter { $0.person.name.localizedCaseInsensitiveContains(text) } },
-                        cards: { ids in cards.filter { ids.contains($0.person.id) } })
-        }()
+        static let madeUp = with([Card(Person(id: "duck", name: "Sir Quacksalot"), emails: ["quack@example.com"], numbers: ["+1 505 555 0100"]),
+                                  Card(Person(id: "kraken", name: "Kim the Kraken"), emails: ["kim@example.com", "kraken@example.com"], numbers: [])])
+        static func with(_ cards: [Card]) -> Book {
+            Book(access: { .yes }, ask: { true }, find: { text in cards.filter { $0.person.name.localizedCaseInsensitiveContains(text) } },
+                 cards: { ids in cards.filter { ids.contains($0.person.id) } },
+                 who: { one in cards.first { ($0.emails + $0.numbers).contains { Handle.same($0, one) } }?.person })
+        }
     }
 
     private struct Kept: Codable {
@@ -127,8 +130,7 @@ import Observation
             if !arrived.isEmpty, !kept.people.isEmpty {
                 let cards = book.cards(kept.people.map(\.id))
                 for mail in arrived {
-                    let from = mail.email!.lowercased()
-                    guard let card = cards.first(where: { $0.emails.contains { $0.lowercased() == from } }) else { continue }
+                    guard let card = cards.first(where: { ($0.emails + $0.numbers).contains { Handle.same($0, mail.email!) } }) else { continue }
                     kept.waiting[mail.mark] = mail.topic
                     let name = kept.people.first { $0.id == card.person.id }?.name ?? card.person.name
                     tell(Notice(id: mail.mark, title: "\(name) wrote", text: mail.title ?? ""))

@@ -1,5 +1,18 @@
 import Foundation
 
+#if os(macOS)
+extension TextLine {
+    /// Texts that nobody sent.
+    static let madeUp = TextLine(chats: { _ in
+        [Chat(id: 1, guid: "duck", people: ["+15055550100"], messages: [
+            .init(from: "+15055550100", at: Date(timeIntervalSinceReferenceDate: 820_000_000), text: "At the pond!"),
+            .init(from: nil, at: Date(timeIntervalSinceReferenceDate: 820_000_060), text: "Oh nice"),
+            .init(from: "+15055550100", at: Date(timeIntervalSinceReferenceDate: 820_000_120), text: "Bread or peas? Quick, the goose at the till is staring", read: false)]),
+         Chat(id: 2, guid: "stranger", people: ["+15055550199"], messages: [.init(from: "+15055550199", at: Date(timeIntervalSinceReferenceDate: 819_990_000), text: "You have won a pond")], stranger: true)]
+    }, send: { _, _ in true })
+}
+#endif
+
 /// Mail that nobody sent, for wherever a program can't be run. Everyone in it is
 /// silly on purpose: a bill that looks real is a scare.
 public actor MadeUpHelper: Helper {

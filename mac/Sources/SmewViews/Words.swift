@@ -30,6 +30,7 @@ enum Words {
         case "access": count(n, "sign-in or account change", "sign-ins and account changes")
         case "offer": count(n, "offer", "offers")
         case "newsletter": count(n, "newsletter", "newsletters")
+        case "chat": count(n, "chat that needs nothing", "chats that need nothing")
         case "notice": count(n, "notice", "notices")
         default: nil
         }
@@ -37,6 +38,7 @@ enum Words {
 
     static func title(_ row: Row) -> String {
         if row.kind == .heading { return heading(row.state) }
+        if row.fold == "quiet", row.holds.contains(where: { $0.fold == "chat" }) { return count(row.count, "quiet thing", "quiet things") }
         if let words = fold(row.fold, row.count) { return words }
         if !row.chase.isEmpty { return "\(row.chase) still hasn't answered" }
         return row.title.isEmpty ? "(no subject)" : row.title
@@ -49,7 +51,7 @@ enum Words {
         return row.fold == "access" ? "Was this you? \(senders(row))" : senders(row)
     }
     static func senders(_ row: Row) -> String { row.more ? "\(row.who) and more" : row.who }
-    static func from(_ row: Row) -> String { row.unsure && row.state != .unknown ? "\(senders(row)) · not sure" : senders(row) }
+    static func from(_ row: Row) -> String { senders(row) + (row.isText ? " · text" : "") + (row.unsure && row.state != .unknown ? " · not sure" : "") }
 
     static func seen(_ row: Row) -> String {
         row.kind == .heading || !row.holds.isEmpty ? "all seen" : row.mine ? "it was me" : "seen"
@@ -78,7 +80,7 @@ enum Words {
         case .claude: "Claude couldn't sort the new mail. Trying again in 10 minutes."
         case .limit: "Today's limit for Claude is reached, so new mail waits unsorted."
         case .undone: "HEY didn't do that, so it's back on the list."
-        case .unsent: "HEY didn't say it was sent. Look in All Mail before you send it again."
+        case .unsent: "It isn't certain that it was sent. Look in All Mail or Messages before you send it again."
         case .rules: "Smew couldn't keep that rule."
         case .news: "Some of it just got new mail, so it stays."
         }

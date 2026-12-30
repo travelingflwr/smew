@@ -54,7 +54,7 @@ public struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Plumage.background)
         .onAppear { look() }
-        .onChange(of: desk.settingsPage) { look() }
+        .onChange(of: desk.settingsPage) { name = ""; look() }
     }
     private func look() { desk.settings?.look(); desk.interrupting?.look(); desk.devices?.look(); desk.store.fetchRules() }
 
@@ -70,7 +70,45 @@ public struct SettingsView: View {
                    about: access == .yes ? "" : access == .no ? "computer says no" : "not asked yet",
                    note: access == .no ? "Turn Smew on in System Settings, Privacy & Security, Contacts." : "To know who somebody is, by any of their addresses. It stays on this Mac.") { EmptyView() }
         }
-        Choice("iMessage", type, dot: Plumage.dim, about: "next", note: "Messages from this Mac, on the same page.") { EmptyView() }
+        if let texts = now.texts { messages(settings, texts) }
+    }
+
+    @ViewBuilder private func messages(_ settings: Chosen, _ texts: Texts.Now) -> some View {
+        Choice("iMessage", type, dot: !texts.on ? Plumage.dim : texts.access ? Plumage.green : Plumage.red, about: texts.on ? "new texts only" : "",
+               note: "Claude reads new texts to sort them, never your older ones. Codes, and people you keep from it, it doesn't see at all.") {
+            Switch(on: texts.on, type: type) { settings.set("texts", !texts.on) }
+        }
+        VStack(alignment: .leading, spacing: size) {
+            if !texts.access {
+                VStack(alignment: .leading, spacing: size * 0.2) {
+                    Text("Computer says no: macOS only lets Smew read Messages with Full Disk Access. Turn on SmewServer there, then start it again here.")
+                        .foregroundStyle(Plumage.yellow).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 0) {
+                        WordButton(word: "open System Settings", type: type) {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
+                        }
+                        if let restart = desk.restartServer { WordButton(word: "it's on, start again", type: type, act: restart) }
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: size * 0.4) {
+                Text("Kept from Claude").bold()
+                Text("Their texts are on the page as they came.").foregroundStyle(Plumage.soft)
+                ForEach(texts.kept) { one in
+                    Choice(one.name, type) { WordButton(word: "remove", tone: Plumage.red, type: type) { settings.set("public", one.id) } }
+                }
+                if let gate = desk.interrupting {
+                    Line(hint: "A name in your Contacts", text: $name, type: type) { gate.find(name) }.frame(maxWidth: size * 40)
+                    ForEach((gate.now?.found ?? []).filter { one in !texts.kept.contains { $0.id == one.id } }) { one in
+                        Choice(one.name, type, about: Self.ways(one)) { WordButton(word: "keep from Claude", type: type) { settings.set("private", one.id); name = ""; gate.look() } }
+                    }
+                }
+            }
+            Choice("Strangers", type, note: "Texts from numbers that aren't in your Contacts wait in the fold, unread by Claude.") {
+                Switch(on: texts.strangers, type: type) { settings.set("strangers", !texts.strangers) }
+            }
+        }
+        .padding(.leading, size * 1.6)
     }
 
     @ViewBuilder private func interruptions(_ gate: Interrupting, _ now: Interruptions.Now) -> some View {

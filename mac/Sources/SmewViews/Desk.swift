@@ -40,6 +40,8 @@ public final class Desk {
     @ObservationIgnored public var settings: Chosen?
     @ObservationIgnored public var interrupting: Interrupting?
     @ObservationIgnored public var openSettings: (() -> Void)?
+    /// Starts the server again, which macOS needs before a new permission counts.
+    @ObservationIgnored public var restartServer: (() -> Void)?
     /// The page of the settings that's open.
     public var settingsPage = "Accounts"
     #endif

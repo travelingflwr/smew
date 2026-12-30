@@ -48,17 +48,21 @@ struct Composer: View {
 
     private func said(_ words: String) -> some View { Text(words).font(type.italic).foregroundStyle(Plumage.soft) }
 
+    private var isText: Bool { draft.isText }
+
     @ViewBuilder private var envelope: some View {
         if open {
             people("To", .to, Binding { desk.to } set: { desk.to = $0 })
             if changing || !desk.cc.isEmpty { people("Cc", .cc, Binding { desk.cc } set: { desk.cc = $0 }) }
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text("To \(draft.to.joined(separator: ", "))" + (draft.cc.isEmpty ? "" : ", copy to \(draft.cc.joined(separator: ", "))"))
+                Text(isText ? "Text to " + draft.to.map { $0.replacingOccurrences(of: " <", with: ", ").replacingOccurrences(of: ">", with: "") }.joined(separator: "; ")
+                    : "To \(draft.to.joined(separator: ", "))" + (draft.cc.isEmpty ? "" : ", copy to \(draft.cc.joined(separator: ", "))"))
                     .foregroundStyle(Plumage.magenta)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: size)
-                WordButton(word: "change", tone: Plumage.dim, type: type) { changing = true; store.knowPeople() }
+                // A text goes to the conversation it's in and nowhere else.
+                if !isText { WordButton(word: "change", tone: Plumage.dim, type: type) { changing = true; store.knowPeople() } }
             }
         }
         if draft.kind == .new {

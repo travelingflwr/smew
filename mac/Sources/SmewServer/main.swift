@@ -38,6 +38,7 @@ import SmewCore
         server.phones.leave = { [weak self] in self?.quit() }
         if !server.madeUp {
             server.interruptions.book = AddressBook.book
+            server.sendText = { await Sender.send($0, $1) }
             notices.opened = { [weak self] in self?.openSmew() }
             server.interruptions.tell = { [notices] in notices.show($0) }
             server.interruptions.prepare = { [notices] in notices.ask() }

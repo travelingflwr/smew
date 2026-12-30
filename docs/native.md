@@ -67,6 +67,26 @@ same mail. Fine for a start; it needs an answer before both are used every day.
    swipe is seen, a long press has why and delete.
 4. **Notifications.** None yet. The rule for them is below.
 
+## Texts
+
+The Mac's server reads Messages' own file, `~/Library/Messages/chat.db`, and never
+writes to it. It tells conversations as ordinary items of the `list`, with `source`
+"text" and ids above 9 000 000 000 000, and answers `read`, `draft`, `envelope`, `send`,
+`reply` and `seen` for those ids itself. So every Smew has them without knowing how.
+
+- Off until the owner turns it on. Claude reads what came after that, never what was
+  there before.
+- Claude never gets a code to sign in with, a text from somebody who isn't in Contacts
+  (unless the owner says so), or anything from whoever is kept from it. It gets names,
+  not numbers. The rules are in `Texts.swift`, and `TextsTests` holds them.
+- A conversation rests for 45 seconds before Claude reads it.
+- A text goes to the conversation it answers and nowhere else, after **send**, through
+  Messages itself. If something came in meanwhile, it isn't sent.
+- What is seen here stays unread in Messages: no program may change that.
+
+macOS wants Full Disk Access for the server to read the file, and asks once before the
+first text is sent.
+
 ## What reaches outside the app
 
 Inside Smew, counts are fine: whoever looks at the page chose to. Outside it, on an icon,

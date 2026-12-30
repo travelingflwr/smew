@@ -11,6 +11,11 @@ import Foundation
     public let socket: URL
     public let madeUp: Bool
     private var news: News?
+    private let texts: Texts
+    private var watch: TextWatch?
+    private var later: Task<Void, Never>?
+    /// How a message is sent, by the program that may.
+    public var sendText: @MainActor @Sendable (String, Chat) async -> Bool = { _, _ in false }
 
     /// An app that's opened from the Finder isn't told where `hey` and `claude` are.
     private static let path = ["PATH": [NSHomeDirectory() + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].joined(separator: ":")]
@@ -39,7 +44,8 @@ import Foundation
         }
         interruptions = Interruptions(file: folder.appending(path: madeUp ? "made-up-interruptions.json" : "interruptions.json"))
         if madeUp { interruptions.book = .madeUp; interruptions.pretend() }
-        let chooser = Chooser(file: folder.appending(path: madeUp ? "made-up-settings.json" : "settings.json"), gate: interruptions, helper: helper)
+        texts = Texts(file: folder.appending(path: madeUp ? "made-up-texts.json" : "texts.json"), helper: helper(nil), line: madeUp ? .madeUp : nil, book: madeUp ? .madeUp : .none, from: madeUp ? .distantPast : nil)
+        let chooser = Chooser(file: folder.appending(path: madeUp ? "made-up-settings.json" : "settings.json"), gate: interruptions, texts: texts, helper: helper)
         let one = OneSorter(chooser)
         store = Store(helper: one)
         socket = madeUp ? folder.appending(path: "made-up-\(getpid()).sock") : Self.socket
@@ -55,13 +61,34 @@ import Foundation
     public func start() {
         store.refresh()
         if madeUp { return }
+        let line = TextLine(chats: { Messages.chats(since: $0) }, send: { [weak self] text, chat in await self?.sendText(text, chat) ?? false })
+        Task {
+            await texts.use(line, interruptions.book)
+            store.refresh()
+        }
+        watch = TextWatch { [weak self] in self?.texted() }
         news = News(store, command: ["hey", "watch", "--box", "imbox", "--json"], state: NSHomeDirectory() + "/.local/state/smew", environment: Self.path)
         news?.tell = { [phones] mail in phones.tell(mail: mail) }
+    }
+
+    /// Something was written, read or sent in Messages.
+    private func texted() {
+        later?.cancel()
+        later = Task {
+            guard await texts.on, !Task.isCancelled else { return }
+            store.soon()
+            phones.tell()
+            // Again once a conversation has rested, for Claude to read it.
+            guard let rest = await texts.next() else { return }
+            try? await Task.sleep(for: .seconds(rest + 1))
+            if !Task.isCancelled { store.soon() }
+        }
     }
 
     /// What is on its way to HEY gets there first.
     public func finish() async {
         news?.stop()
+        watch?.stop()
         await phones.finish()
         phones.stop()
         unlink(socket.path)

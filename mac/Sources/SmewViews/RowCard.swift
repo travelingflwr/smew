@@ -100,7 +100,7 @@ struct RowCard: View {
                 let detail = Words.detail(row, sorting: desk.store.sorting)
                 if !detail.isEmpty && !brief {
                     Text(detail)
-                        .font(row.kind == .thing ? type.italic : type.font()) // Claude's words
+                        .font(row.kind == .thing && !row.said ? type.italic : type.font()) // Claude's words
                         .foregroundStyle(row.kind == .thing && on ? Plumage.soft : Plumage.dim)
                         .lineLimit(row.kind == .thing ? 3 : 1)
                         .fixedSize(horizontal: false, vertical: true)
@@ -109,7 +109,7 @@ struct RowCard: View {
                 if row.kind == .mail || row.kind == .thing && (!brief || row.unsure && row.state == .done) {
                     Text(Words.from(row)).foregroundStyle(Plumage.dim).lineLimit(1).accessibilityHidden(true)
                 }
-                if !row.answers.isEmpty || !row.chase.isEmpty { answers }
+                if !row.answers.isEmpty || !row.chase.isEmpty || row.said { answers }
             }
             .font(type.font())
             .padding(.leading, words)

@@ -43,16 +43,18 @@ struct LetterView: View {
             VStack(alignment: .leading, spacing: (size * 1.6).rounded()) {
                 ForEach(Array(letter.mails.enumerated()), id: \.offset) { _, mail in
                     VStack(alignment: .leading, spacing: (size * 1.2).rounded()) {
-                        Text(mail.title).bold().foregroundStyle(Plumage.accent)
-                        if !mail.here { Text("Getting it from HEY…").foregroundStyle(Plumage.dim) }
-                        if mail.failed { Text("Couldn't get this from HEY.").foregroundStyle(Plumage.dim) }
+                        if !row.isText { Text(mail.title).bold().foregroundStyle(Plumage.accent) }
+                        if !mail.here { Text(row.isText ? "Getting it from Messages…" : "Getting it from HEY…").foregroundStyle(Plumage.dim) }
+                        if mail.failed { Text(row.isText ? "Couldn't get this from Messages." : "Couldn't get this from HEY.").foregroundStyle(Plumage.dim) }
                         ForEach(Array(mail.parts.enumerated()), id: \.offset) { _, part in
                             VStack(alignment: .leading, spacing: (size * 0.5).rounded()) {
                                 Text("\(part.who) · \(part.at?.formatted(date: .abbreviated, time: .shortened) ?? "")")
                                     .font(type.font(0.9)).foregroundStyle(Plumage.dim).lineLimit(1)
                                     .onHover { pointed = $0 ? part.email : "" }
                                 Text(part.text).textSelection(.enabled).lineSpacing(size * 0.2)
+                                    .foregroundStyle(own(part) ? Plumage.accent : Plumage.foreground)
                             }
+                            .padding(.leading, own(part) ? size * 3 : 0)
                         }
                         ForEach(mail.files) { FileView(file: $0, type: type) }
                     }
@@ -68,6 +70,9 @@ struct LetterView: View {
         }
         .environment(\.openURL, OpenURLAction { ["https", "http"].contains($0.scheme) ? .systemAction : .discarded })
     }
+
+    /// What the owner wrote, in a conversation.
+    private func own(_ part: Letter.Part) -> Bool { row.isText && part.email.isEmpty }
 
     private var actions: some View {
         HStack(spacing: 0) {

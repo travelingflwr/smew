@@ -32,8 +32,9 @@ qint64 secondsOf(const QJsonObject &item) {
 // What every card says about the mail behind it.
 QVariantMap card(const QString &id, const QString &kind, const QString &state, const QList<QJsonObject> &items) {
     QStringList who, marks, topics;
-    bool unseen = false;
+    bool unseen = false, texts = !items.isEmpty();
     for (const QJsonObject &item : items) {
+        texts = texts && item["source"].toString() == "text"; // a conversation, not mail
         const QString name = item["who"].toString();
         if (!who.contains(name))
             who << name;
@@ -49,7 +50,7 @@ QVariantMap card(const QString &id, const QString &kind, const QString &state, c
             {"detail", QString()},
             {"when", QString()},
             {"at", items.isEmpty() ? 0 : secondsOf(items.first()) * 1000},
-            {"who", QStringList(who.mid(0, 3)).join(", ")},
+            {"who", QStringList(who.mid(0, 3)).join(", ") + (texts ? QStringLiteral(" · text") : QString())},
             {"more", who.size() > 3},
             {"count", items.size()},
             {"unseen", unseen},
@@ -927,7 +928,9 @@ QStringList Backend::split(const QString &line) {
 // The same as the helper's, which has the last word.
 bool Backend::address(const QString &text) {
     static const QRegularExpression good("^(?:[^<>]*<)?(?!-)[^\\s@,;<>\"]+@[^\\s@,;<>\".]+(?:\\.[^\\s@,;<>\".]+)+>?$");
-    return good.match(text).hasMatch() && text.contains('<') == text.endsWith('>');
+    // Only a conversation has a phone number, and the server sends it to nobody else.
+    static const QRegularExpression number("^(?:[^<>]*<)?\\+?[0-9]{3,15}>?$");
+    return (good.match(text).hasMatch() || number.match(text).hasMatch()) && text.contains('<') == text.endsWith('>');
 }
 
 QStringList Backend::suggest(const QString &line) const {

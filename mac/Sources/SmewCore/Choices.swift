@@ -69,6 +69,8 @@ public actor Chooser: Helper {
     private let file: URL
     /// Hears of every list and of every mail that's opened, to decide what may interrupt.
     private let gate: Interruptions?
+    /// Conversations in Messages, if there are any.
+    private let texts: Texts?
     public private(set) var choices: Choices
     /// Nothing was chosen yet, so what is there already may stay.
     private var fresh: Bool
@@ -78,32 +80,43 @@ public actor Chooser: Helper {
     private var left: [String: Int] = [:]
 
     /// `helper` is the one that uses that model, or the usual one.
-    public init(file: URL, gate: Interruptions? = nil, helper: @escaping @Sendable (Choices.Model?) -> any Helper) {
-        (self.file, self.gate, self.helper) = (file, gate, helper)
+    public init(file: URL, gate: Interruptions? = nil, texts: Texts? = nil, helper: @escaping @Sendable (Choices.Model?) -> any Helper) {
+        (self.file, self.gate, self.texts, self.helper) = (file, gate, texts, helper)
         let kept = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Choices.self, from: $0) }
         choices = kept ?? Choices()
         fresh = kept == nil
     }
 
     public func ask(_ words: [String], input: Data, timeout: TimeInterval) async -> Reply {
+        // A conversation is asked for like a thread, but it isn't in HEY.
+        if let texts, words.count > 1, words.dropFirst().contains(where: Texts.isText) {
+            if words[0] == "seen" || words[0] == "delete" {
+                let (theirs, rest) = (words.dropFirst().filter(Texts.isText), words.dropFirst().filter { !Texts.isText($0) })
+                let done = await texts.ask([words[0]] + theirs, input: input, writer: helper(choices.writer))
+                return rest.isEmpty ? done : await ask([words[0]] + rest, input: input, timeout: timeout)
+            }
+            if words[0] == "read", let topic = Int(words[1]) { await gate?.opened(topic: topic) }
+            return await texts.ask(words, input: input, writer: helper(choices.writer))
+        }
         func pass(_ model: Choices.Model? = nil) async -> Reply { await helper(model).ask(words, input: input, timeout: timeout) }
         switch words.first {
         case "list", "all":
-            if !choices.mail { return Self.said(["items": []]) }
-            let reply = await pass()
-            if words == ["list"] {
-                if case .said(let data) = reply { (checked, mailFailed) = (Date(), false); await gate?.look(data) } else { mailFailed = true }
-            }
-            return reply
+            let reply = choices.mail ? await pass() : Self.said(["items": []])
+            if words != ["list"] { return reply }
+            guard case .said(let data) = reply else { mailFailed = true; return reply }
+            if choices.mail { (checked, mailFailed) = (Date(), false) }
+            return await whole(data)
         case "sort":
-            if !choices.mail { return Self.said(["items": []]) }
             if await !stopped() {
-                let reply = await pass(choices.sorter)
-                if case .said(let data) = reply { await gate?.look(data) }
-                return reply
+                let sorter = helper(choices.sorter)
+                async let read = texts?.sort(sorter) ?? true
+                let reply = choices.mail ? await pass(choices.sorter) : Self.said(["items": []])
+                let done = await read
+                guard case .said(let data) = reply, done else { return .failed }
+                return await whole(data)
             }
             // It says so, and what is there stays as it is.
-            guard case .said(let data) = await helper(nil).ask(["list"], input: Data(), timeout: 30),
+            guard case .said(let data) = await ask(["list"], input: Data(), timeout: 30),
                   var list = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return .failed }
             list["waits"] = true
             return Self.said(list)
@@ -130,6 +143,20 @@ public actor Chooser: Helper {
             return await helper(nil).ask(rest, input: input, timeout: timeout)
         default: return await pass()
         }
+    }
+
+    /// Mail and conversations as one list, newest first.
+    private func whole(_ data: Data) async -> Reply {
+        var out = data
+        if let texts, await texts.on, var list = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           let more = try? JSONEncoder().encode(await texts.items()), let items = (try? JSONSerialization.jsonObject(with: more)) as? [[String: Any]] {
+            let when = { (one: [String: Any]) in date(one["at"] as? String ?? "") ?? .distantPast }
+            list["items"] = ((list["items"] as? [[String: Any]] ?? []) + items).map { (when($0), $0) }.sorted { $0.0 > $1.0 }.map(\.1)
+            list["left"] = (list["left"] as? Int ?? 0) + (await texts.left())
+            out = (try? JSONSerialization.data(withJSONObject: list)) ?? data
+        }
+        await gate?.look(out)
+        return .said(out)
     }
 
     private static let asking = "x:ask-"
@@ -193,10 +220,12 @@ public actor Chooser: Helper {
         if words.count == 2, choices.set(words[0], words[1]) {
             changed = true
             keep()
+        } else if words.count == 2, let texts {
+            changed = await texts.set(words[0], words[1])
         }
         let days = await week()
         return (Chosen.Now(choices: choices, checked: checked, mailFailed: mailFailed, week: days, waits: await stopped(),
-                             pulls: pulls, agents: running, left: left), changed)
+                             pulls: pulls, agents: running, left: left, texts: await texts?.now()), changed)
     }
 
     private static func things(_ data: Data) -> [[String: Any]] {
@@ -217,6 +246,7 @@ public actor Chooser: Helper {
         public var pulls, agents: Int
         /// Which programs have something, and how much.
         public var left: [String: Int]
+        public var texts: Texts.Now?
         /// Those who still wait for an answer.
         public var asking: [String] { left.keys.filter { choices.programs[$0] == nil }.sorted() }
     }

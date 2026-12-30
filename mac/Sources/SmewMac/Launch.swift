@@ -30,6 +30,13 @@ enum Launch {
         }
     }
 
+    /// Stops the server and starts it, for a permission that only counts from the start.
+    static func again(_ server: MacHelper) async {
+        _ = await server.ask(["leave"], input: Data(), timeout: 5)
+        try? await Task.sleep(for: .seconds(1))
+        await start()
+    }
+
     /// An older server makes room for the one that came with this window.
     static func renew(_ server: MacHelper) async {
         // It says which one it is once the line is up, which takes a moment.

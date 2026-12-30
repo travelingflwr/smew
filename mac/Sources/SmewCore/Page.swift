@@ -51,6 +51,10 @@ public struct Row: Identifiable, Equatable, Codable, Sendable {
     public var chase = ""
     /// Empty for mail.
     public var source = ""
+    /// A conversation in Messages, not mail.
+    public var isText = false
+    /// Its words are the sender's own, not Claude's.
+    public var said = false
     public var url = ""
     public var block = ""
     public var marks: [String] = []
@@ -68,6 +72,7 @@ public struct Row: Identifiable, Equatable, Codable, Sendable {
         more = names.count > 3
         count = items.count
         unseen = items.contains { $0.unseen }
+        isText = !items.isEmpty && items.allSatisfy(\.isText)
         marks = items.map(\.mark)
         topics = items.map(\.topic).filter { $0 > 0 }
     }
@@ -141,7 +146,7 @@ struct Page {
             }
             // Sure or not, only the owner knows whether it was them.
             if verdict.status == "quiet", verdict.kind == "access" || verdict.sure {
-                let kind = ["access", "offer", "newsletter"].contains(verdict.kind) ? verdict.kind : "notice"
+                let kind = ["access", "offer", "newsletter", "chat"].contains(verdict.kind) ? verdict.kind : "notice"
                 folds[kind, default: []].append((mail, verdict))
                 continue
             }
@@ -225,7 +230,8 @@ struct Page {
                 row.source = lead.source
                 row.url = lead.url
                 row.block = lead.block
-                row.canDelete = lead.source.isEmpty
+                row.canDelete = lead.source.isEmpty && !thing.items.contains(where: \.isText)
+                row.said = lead.kind == "said"
                 if lead.source == "agent" && state == .moving { row.canClear = false } // it would be back at its next step
                 row.chase = thing.chase
                 if !row.topics.isEmpty {
@@ -240,7 +246,7 @@ struct Page {
             case .new: ["new"]
             case .unknown: ["access"]
             case .done: ["old"]
-            case .quiet: ["offer", "newsletter", "notice"]
+            case .quiet: ["chat", "offer", "newsletter", "notice"]
             default: []
             }
             for fold in mine {
@@ -248,6 +254,7 @@ struct Page {
                 var row = Row("fold:" + fold, .fold, state, items.map(\.0))
                 row.fold = fold
                 row.open = known.open.contains(fold)
+                row.canDelete = !items.contains { $0.0.isText }
                 row.canClear = fold != "new" // nobody has read these yet
                 row.mine = fold == "access"
                 section.append(row)
@@ -256,6 +263,8 @@ struct Page {
                 for (item, verdict) in items {
                     var mail = Row("mail:" + item.mark.prefix { $0 != "@" }, .mail, state, [item])
                     mail.inside = true
+                    mail.canDelete = !item.isText
+                    if item.isText, let verdict { mail.title = verdict.what }
                     if fold == "access", let verdict { mail.title = verdict.what } // "Security alert" says nothing, twice
                     mail.canClear = fold != "new"
                     mail.mine = fold == "access"
@@ -296,7 +305,7 @@ struct Page {
         if row.kind == .fold { return 2.2 }
         let who = !row.brief || (row.unsure && row.state == .done)
         let detail = row.brief ? 0 : row.chase.isEmpty ? row.detail.count : row.title.count
-        let chips = !row.answers.isEmpty || !row.chase.isEmpty
+        let chips = !row.answers.isEmpty || !row.chase.isEmpty || row.said
         var title = 1.2, rows = chips ? 1.0 : 0
         if known.wraps {
             // The date is beside the title, and an answer has a border around it.
