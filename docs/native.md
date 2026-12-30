@@ -67,15 +67,16 @@ same mail. Fine for a start; it needs an answer before both are used every day.
    swipe is seen, a long press has why and delete.
 4. **Notifications.** None yet. The rule for them is below.
 
-## No counters
+## What reaches outside the app
 
-Nothing in Smew says from outside how far behind somebody is: no number on an icon, in a
-menu bar or on a phone, and no badge. An unread counter costs its owner something all
-day, whether or not there's anything to do.
+Inside Smew, counts are fine: whoever looks at the page chose to. Outside it, on an icon,
+in a menu bar or as a notification, nothing shows by itself. An unread counter costs its
+owner something all day, whether or not there's anything to do.
 
-If Smew ever interrupts, it's because Claude read the thing and decided that it can't
-wait, and it says why. "It's new" is never a reason. Silence means that nothing needs you
-now. A program that adds things to the page can't ask for an interruption by itself.
+So the agent decides each one, badge or notification, and says why. "It's new" is never
+a reason. Silence means that nothing needs you now. A program that adds things to the
+page can't ask for an interruption by itself. Until the agent can decide this, there are
+none.
 
 ## The server, and the window on it
 
