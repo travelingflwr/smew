@@ -70,6 +70,7 @@ private struct OpensSettings: ViewModifier {
         desk = Desk(Store(helper: line))
         desk.devices = Devices(line)
         desk.settings = Chosen(line)
+        desk.interrupting = Interrupting(line)
         super.init()
         hear.desk = desk
     }
@@ -77,7 +78,7 @@ private struct OpensSettings: ViewModifier {
         weak var desk: Desk?
         func heard(_ what: Heard) {
             desk?.store.heard(what)
-            if what == .devices { desk?.devices?.look() }
+            if what == .devices { desk?.devices?.look(); if desk?.interrupting?.now?.found.isEmpty == true { desk?.interrupting?.look() } }
             if what != .down, desk?.settings?.now != nil { desk?.settings?.look() }
         }
     }

@@ -7,6 +7,7 @@ import Foundation
     /// The page as the server sees it, so that mail is sorted before anybody looks.
     public let store: Store
     public let phones: Phones
+    public let interruptions: Interruptions
     public let socket: URL
     public let madeUp: Bool
     private var news: News?
@@ -36,13 +37,16 @@ import Foundation
             let one = ProgramHelper(path: resources.path + "/helper/smewmail", environment: Self.path)
             helper = { $0.map { one.with(["SMEW_MODEL": $0.id]) } ?? one }
         }
-        let chooser = Chooser(file: folder.appending(path: madeUp ? "made-up-settings.json" : "settings.json"), helper: helper)
+        interruptions = Interruptions(file: folder.appending(path: madeUp ? "made-up-interruptions.json" : "interruptions.json"))
+        if madeUp { interruptions.book = .madeUp; interruptions.pretend() }
+        let chooser = Chooser(file: folder.appending(path: madeUp ? "made-up-settings.json" : "settings.json"), gate: interruptions, helper: helper)
         let one = OneSorter(chooser)
         store = Store(helper: one)
         socket = madeUp ? folder.appending(path: "made-up-\(getpid()).sock") : Self.socket
         phones = Phones(helper: one, file: folder.appending(path: madeUp ? "made-up-phones.json" : "phones.json"),
                         name: Host.current().localizedName ?? "Your Mac", port: madeUp ? 47378 : 47377, madeUp: madeUp, build: build)
         phones.chooser = chooser
+        phones.interruptions = interruptions
         phones.chosen = { [store] in store.chosen() }
         phones.acted = { [store] in store.soon() }
         try phones.letWindowsIn(at: socket)

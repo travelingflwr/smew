@@ -75,8 +75,15 @@ owner something all day, whether or not there's anything to do.
 
 So the agent decides each one, badge or notification, and says why. "It's new" is never
 a reason. Silence means that nothing needs you now. A program that adds things to the
-page can't ask for an interruption by itself. Until the agent can decide this, there are
-none.
+page can't ask for an interruption by itself.
+
+`Interruptions` is where that's decided, on the server:
+
+- **People the owner chose** always get through: a notification, and a number on the icon
+  until it was looked at on any device. They're picked from the owner's Contacts. Only
+  which card it is gets kept, and mail is matched by address, never by the name it gives.
+- **For the rest** Claude says while sorting whether something can't wait, and why
+  (`interrupt` in `sorter.txt`). For now that's only written down, for the owner to judge.
 
 ## The server, and the window on it
 

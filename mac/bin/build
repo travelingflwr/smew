@@ -23,5 +23,7 @@ cp ../helper/smewmail ../helper/{sorter,writer,starter}.{txt,json} "$app/Content
 swift icon.swift ../share/smew.svg build/smew.iconset
 iconutil -c icns build/smew.iconset -o "$app/Contents/Resources/Smew.icns"
 cp "$app/Contents/Resources/Smew.icns" "$server/Contents/Resources/"
-codesign --force --sign - "$app/Contents/Resources/helper/smewmail" "$server" "$app"
+# With an identity of its own, macOS remembers what the owner allowed after an update.
+sign="${SMEW_SIGN:-$(security find-identity -v -p codesigning | awk '/Apple Development|Developer ID Application/ { print $2; exit }')}"
+codesign --force --sign "${sign:--}" "$app/Contents/Resources/helper/smewmail" "$server" "$app"
 echo "$app"

@@ -4,9 +4,10 @@ import SwiftUI
 
 /// The server's settings, in a small window of their own: four pages, by their names.
 public struct SettingsView: View {
-    static let pages = ["Accounts", "Devices", "Claude", "Sources"]
+    static let pages = ["Accounts", "Devices", "Claude", "Sources", "Interruptions"]
     let desk: Desk
     @SwiftUI.State private var teaching = false
+    @SwiftUI.State private var name = ""
     public init(desk: Desk) { self.desk = desk }
 
     private var type: Type { desk.type }
@@ -29,6 +30,8 @@ public struct SettingsView: View {
                 VStack(alignment: .leading, spacing: size * 1.1) {
                     if desk.settingsPage == "Devices" {
                         if let devices = desk.devices { DevicesView(devices: devices, desk: desk, page: true).onDisappear { devices.takeBack() } }
+                    } else if desk.settingsPage == "Interruptions" {
+                        if let gate = desk.interrupting, let now = gate.now { interruptions(gate, now) }
                     } else if let settings = desk.settings, let now = settings.now {
                         switch desk.settingsPage {
                         case "Claude": claude(settings, now)
@@ -53,7 +56,7 @@ public struct SettingsView: View {
         .onAppear { look() }
         .onChange(of: desk.settingsPage) { look() }
     }
-    private func look() { desk.settings?.look(); desk.devices?.look(); desk.store.fetchRules() }
+    private func look() { desk.settings?.look(); desk.interrupting?.look(); desk.devices?.look(); desk.store.fetchRules() }
 
     @ViewBuilder private func accounts(_ settings: Chosen, _ now: Chosen.Now) -> some View {
         let on = now.choices.mail
@@ -62,7 +65,51 @@ public struct SettingsView: View {
                note: "Mail comes in as it arrives. The sign-in is HEY's own; Smew never sees it.") {
             Switch(on: on, type: type) { settings.set("mail", !on) }
         }
+        if let access = desk.interrupting?.now?.access {
+            Choice("Contacts", type, dot: access == .yes ? Plumage.green : access == .no ? Plumage.red : Plumage.dim,
+                   about: access == .yes ? "" : access == .no ? "macOS says no" : "not asked yet",
+                   note: access == .no ? "Turn Smew on in System Settings, Privacy & Security, Contacts." : "To know who somebody is, by any of their addresses. It stays on this Mac.") { EmptyView() }
+        }
         Choice("iMessage", type, dot: Plumage.dim, about: "next", note: "Messages from this Mac, on the same page.") { EmptyView() }
+    }
+
+    @ViewBuilder private func interruptions(_ gate: Interrupting, _ now: Interruptions.Now) -> some View {
+        VStack(alignment: .leading, spacing: size * 0.4) {
+            Text("They always get through").bold()
+            Text("With a notification, and on the icon until you've looked.").foregroundStyle(Plumage.soft)
+            ForEach(now.people) { one in
+                Choice(one.name, type, about: Self.ways(one)) { WordButton(word: "remove", tone: Plumage.red, type: type) { gate.remove(one.id) } }
+            }
+            Line(hint: "A name in your Contacts", text: $name, type: type) { gate.find(name) }.frame(maxWidth: size * 40)
+            if now.access == .no {
+                Text("macOS says no. Turn Smew on in System Settings, Privacy & Security, Contacts.").foregroundStyle(Plumage.red)
+            }
+            ForEach(now.found.filter { one in !now.people.contains { $0.id == one.id } }) { one in
+                Choice(one.name, type, about: Self.ways(one)) { WordButton(word: "add", type: type) { gate.add(one.id); name = "" } }
+            }
+        }
+        VStack(alignment: .leading, spacing: size * 0.7) {
+            VStack(alignment: .leading, spacing: size * 0.2) {
+                Text("For the rest, Claude decides").bold()
+                Text("Silently, for now: this is when it would have interrupted you. Was it right?").foregroundStyle(Plumage.soft)
+            }
+            if now.trials.isEmpty { Text("Nothing couldn't wait.").foregroundStyle(Plumage.dim) }
+            ForEach(now.trials) { one in
+                VStack(alignment: .leading, spacing: size * 0.2) {
+                    Choice(one.what, type, about: Self.ago(one.at)) {
+                        HStack(spacing: size * 0.3) {
+                            Pill(word: "worth it", on: one.worth == true, type: type) { gate.judge(one.id, worth: true) }
+                            Pill(word: "not worth it", on: one.worth == false, type: type) { gate.judge(one.id, worth: false) }
+                        }
+                    }
+                    Text(one.why).font(type.italic).foregroundStyle(Plumage.soft)
+                }
+            }
+        }
+    }
+    private static func ways(_ one: Interruptions.Now.Row) -> String {
+        let said = [Words.count(one.emails, "address", "addresses"), Words.count(one.numbers, "number", "numbers")]
+        return one.emails + one.numbers == 0 ? "no address on the card" : said.joined(separator: ", ")
     }
 
     @ViewBuilder private func claude(_ settings: Chosen, _ now: Chosen.Now) -> some View {

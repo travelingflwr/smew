@@ -305,6 +305,11 @@ public actor OneSorter: Helper {
             let (now, new) = await chooser.now(Array(asked.words.dropFirst()))
             if new { chosen(); changed(); tell() }
             return Told(n: asked.n, kind: .said, data: (try? JSONEncoder().encode(now)) ?? Data())
+        case "interruptions":
+            guard let interruptions else { return Told(n: asked.n, kind: .failed) }
+            let (now, new) = await interruptions.now(Array(asked.words.dropFirst()))
+            if new { changed() }
+            return Told(n: asked.n, kind: .said, data: (try? JSONEncoder().encode(now)) ?? Data())
         case "go" where asked.words.count == 2 && !asked.words[1].hasPrefix("-"): return await ask(asked, 10)
         case "leave": // for a newer one: launchd starts it again
             Task { try? await Task.sleep(for: .milliseconds(200)); leave() }
@@ -317,6 +322,8 @@ public actor OneSorter: Helper {
 
     /// What the owner chose, for a window to change. A phone can't.
     @ObservationIgnored public var chooser: Chooser?
+    /// Who and what may interrupt the owner. That's for a window too.
+    @ObservationIgnored public var interruptions: Interruptions?
     /// Told when something was chosen.
     @ObservationIgnored public var chosen: () -> Void = {}
 

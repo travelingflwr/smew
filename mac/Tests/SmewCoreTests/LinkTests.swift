@@ -90,7 +90,7 @@ import Testing
         try await until { phones.door == .open }
         let phone = MacHelper(mac)
         #expect(said(await phone.ask(["list"], input: Data(), timeout: 5)))
-        for words in [["devices"], ["settings"], ["settings", "limit", "100"], ["devices", "add"], ["go", "block"], ["leave"]] { #expect(!said(await phone.ask(words, input: Data(), timeout: 5))) }
+        for words in [["devices"], ["settings"], ["interruptions"], ["interruptions", "find", "duck"], ["settings", "limit", "100"], ["devices", "add"], ["go", "block"], ["leave"]] { #expect(!said(await phone.ask(words, input: Data(), timeout: 5))) }
         devices.look()
         try await until { devices.devices.first?.here == true }
         devices.remove(devices.devices[0].id)

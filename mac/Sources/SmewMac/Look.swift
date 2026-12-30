@@ -5,7 +5,7 @@ import SmewViews
 /// SMEW_LOOK is where the picture goes, SMEW_LIGHT makes it day, SMEW_LOOK_SIZE the window's size, and
 /// SMEW_LOOK_DO what happens first: keys, `point:ID`, and `swipe:DISTANCE`,
 /// `flick:DISTANCE` (fast) or `hold:DISTANCE` (not let go of), as trackpad events, or
-/// `invite:FILE` for a phone's code, `settings:PAGE`, `set:WHAT=TO`, and `wait:SECONDS`. The
+/// `invite:FILE` for a phone's code, `settings:PAGE`, `set:WHAT=TO`, `gate:find=NAME`, `gate:add=ID`, and `wait:SECONDS`. The
 /// distance is what the trackpad says; the row moves less.
 @MainActor enum Look {
     static func start(_ desk: Desk) {
@@ -39,6 +39,9 @@ import SmewViews
                     try? await Task.sleep(for: .seconds(1.5))
                     if let one = NSApp.windows.first(where: { $0.title == SmewApp.settings }) { window = one }
                 case "set": let to = parts[1].split(separator: "=").map(String.init); desk.settings?.set(to[0].replacingOccurrences(of: "_", with: " "), to[1])
+                case "gate":
+                    let to = parts[1].split(separator: "=").map(String.init)
+                    if to[0] == "find" { desk.interrupting?.find(to[1]) } else { desk.interrupting?.add(to[1]) }
                 case "send": _ = desk.key("return", command: true)
                 case "wait": try? await Task.sleep(for: .seconds(Double(parts[1]) ?? 1))
                 default: _ = desk.key(step)

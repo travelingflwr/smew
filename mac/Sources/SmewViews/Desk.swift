@@ -38,6 +38,7 @@ public final class Desk {
     /// The devices that may come in, on a Mac.
     @ObservationIgnored public var devices: Devices?
     @ObservationIgnored public var settings: Chosen?
+    @ObservationIgnored public var interrupting: Interrupting?
     @ObservationIgnored public var openSettings: (() -> Void)?
     /// The page of the settings that's open.
     public var settingsPage = "Accounts"

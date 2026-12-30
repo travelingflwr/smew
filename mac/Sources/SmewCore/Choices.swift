@@ -67,6 +67,8 @@ public struct Choices: Codable, Equatable, Sendable {
 public actor Chooser: Helper {
     private let helper: @Sendable (Choices.Model?) -> any Helper
     private let file: URL
+    /// Hears of every list and of every mail that's opened, to decide what may interrupt.
+    private let gate: Interruptions?
     public private(set) var choices: Choices
     /// Nothing was chosen yet, so what is there already may stay.
     private var fresh: Bool
@@ -76,8 +78,8 @@ public actor Chooser: Helper {
     private var left: [String: Int] = [:]
 
     /// `helper` is the one that uses that model, or the usual one.
-    public init(file: URL, helper: @escaping @Sendable (Choices.Model?) -> any Helper) {
-        (self.file, self.helper) = (file, helper)
+    public init(file: URL, gate: Interruptions? = nil, helper: @escaping @Sendable (Choices.Model?) -> any Helper) {
+        (self.file, self.gate, self.helper) = (file, gate, helper)
         let kept = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Choices.self, from: $0) }
         choices = kept ?? Choices()
         fresh = kept == nil
@@ -90,17 +92,24 @@ public actor Chooser: Helper {
             if !choices.mail { return Self.said(["items": []]) }
             let reply = await pass()
             if words == ["list"] {
-                if case .said = reply { (checked, mailFailed) = (Date(), false) } else { mailFailed = true }
+                if case .said(let data) = reply { (checked, mailFailed) = (Date(), false); await gate?.look(data) } else { mailFailed = true }
             }
             return reply
         case "sort":
             if !choices.mail { return Self.said(["items": []]) }
-            if await !stopped() { return await pass(choices.sorter) }
+            if await !stopped() {
+                let reply = await pass(choices.sorter)
+                if case .said(let data) = reply { await gate?.look(data) }
+                return reply
+            }
             // It says so, and what is there stays as it is.
             guard case .said(let data) = await helper(nil).ask(["list"], input: Data(), timeout: 30),
                   var list = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return .failed }
             list["waits"] = true
             return Self.said(list)
+        case "read":
+            if words.count == 2, let topic = Int(words[1]) { await gate?.opened(topic: topic) }
+            return await pass()
         case "draft", "write": return await pass(choices.writer)
         case "github":
             if !choices.github { pulls = 0; return Self.said(["things": []]) }

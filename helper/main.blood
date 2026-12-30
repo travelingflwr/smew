@@ -101,6 +101,8 @@ pub struct Verdict {
     pub sure: bool
     pub why: str = ""
     pub waiting: str = ""
+    /// Why the owner should be told at once. Almost always "".
+    pub interrupt: str = ""
     pub answers: Vec<str> = []
     /// Read under older rules: still shown, and read again when there's time.
     pub stale: bool = false
@@ -479,6 +481,7 @@ pub fn settle(answer: Verdicts, topic: u64, at: str, title: str) -> Verdict {
                 sure: v.sure
                 why: line(v.why)
                 waiting: line(v.waiting)
+                interrupt: short(line(v.interrupt), 120)
                 answers: answers
             }
         }

@@ -1,11 +1,13 @@
 import AppKit
 import SmewCore
 
-/// Smew in the menu bar: the server, and a smew. It never counts: a number there says how
-/// far behind somebody is, all day. What needs the owner is in the menu, for when they look.
+/// Smew in the menu bar: the server, and a smew. It has a number only for what was let
+/// through (`Interruptions`), never for how much there is: that would say how far behind
+/// somebody is, all day. The rest is in the menu, for when they look.
 @MainActor final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let server: Server
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let notices = Notices()
     private var signals: [any DispatchSourceSignal] = []
 
     init(_ server: Server) { self.server = server }
@@ -34,6 +36,12 @@ import SmewCore
             signals.append(source)
         }
         server.phones.leave = { [weak self] in self?.quit() }
+        if !server.madeUp {
+            server.interruptions.book = AddressBook.book
+            notices.opened = { [weak self] in self?.openSmew() }
+            server.interruptions.tell = { [notices] in notices.show($0) }
+            server.interruptions.prepare = { [notices] in notices.ask() }
+        }
         server.start()
         show()
     }
@@ -41,6 +49,9 @@ import SmewCore
     /// Dimmed while there's no mail to be had, and otherwise always the same.
     private func show() {
         withObservationTracking {
+            let through = server.interruptions.badge
+            item.button?.title = through > 0 ? " \(through)" : ""
+            item.button?.imagePosition = through > 0 ? .imageLeading : .imageOnly
             item.button?.appearsDisabled = !server.store.loaded || server.store.trouble == .hey || server.store.trouble == .helper
             item.button?.setAccessibilityLabel("Smew")
         } onChange: { [weak self] in Task { @MainActor in self?.show() } }
