@@ -49,7 +49,7 @@ run on a Mac, so the question of who reads the mail for a phone can wait.
 3. Every action three ways: pointing at a row, a two-finger swipe on it, and a key (the
    keys are in the README). A swipe is seen, and can be undone like the rest.
 4. Mail over the list, answers and the draft, still on the fake helper.
-5. Real mail. Then the menu bar icon, with a count when something needs you.
+5. Real mail. Then the menu bar icon.
 
 Keep the views free of anything only a Mac has, so that iPad and iPhone can use them.
 
@@ -65,7 +65,17 @@ same mail. Fine for a start; it needs an answer before both are used every day.
    iPhone and iPad; the Qt app would be quicker but less at home. Proposal: SwiftUI.
 3. **Touch has no pointing.** Proposal: answers stay visible as chips, a tap opens, a
    swipe is seen, a long press has why and delete.
-4. **Notifications.** Proposal: only for Needs you and Trouble.
+4. **Notifications.** None yet. The rule for them is below.
+
+## No counters
+
+Nothing in Smew says from outside how far behind somebody is: no number on an icon, in a
+menu bar or on a phone, and no badge. An unread counter costs its owner something all
+day, whether or not there's anything to do.
+
+If Smew ever interrupts, it's because Claude read the thing and decided that it can't
+wait, and it says why. "It's new" is never a reason. Silence means that nothing needs you
+now. A program that adds things to the page can't ask for an interruption by itself.
 
 ## The server, and the window on it
 
@@ -81,6 +91,10 @@ closing it drops nobody.
   key is needed there. A window may also decide who comes in; a phone may not.
 - **A new version**: the window sees that the server is an older build and asks it to
   leave. It finishes what it was sending first.
+- **What the owner chose** (`Chooser`): whose rows are on the page, which Claude sorts and
+  writes, and what a day may cost. The server applies it to whoever asks, so a phone needs
+  no update for it, and only a window on the Mac can change it. A program that wasn't here
+  before is a question on the page first.
 - **Made-up mail** never goes near it: such a window has a server of its own inside it.
 
 ## How a phone gets the page

@@ -37,6 +37,10 @@ public final class Desk {
     #if os(macOS)
     /// The devices that may come in, on a Mac.
     @ObservationIgnored public var devices: Devices?
+    @ObservationIgnored public var settings: Chosen?
+    @ObservationIgnored public var openSettings: (() -> Void)?
+    /// The page of the settings that's open.
+    public var settingsPage = "Accounts"
     #endif
     /// The Mac that mail comes from, on a phone.
     @ObservationIgnored public var pairing: Pairing?

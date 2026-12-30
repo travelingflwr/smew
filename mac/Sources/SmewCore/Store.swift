@@ -9,6 +9,7 @@ public enum Trouble: Sendable {
     case hey // no mail from HEY
     case away // the Mac can't be reached
     case claude // it couldn't sort
+    case limit // it has cost enough for today
     case undone // what was decided wasn't done
     case news // some of it got new mail, so it was left alone
     case unsent // HEY didn't say that an answer was sent
@@ -115,6 +116,9 @@ public final class Store {
     /// Opens a page on the web, for a thing that is there. Only https gets here.
     @ObservationIgnored public var openPage: (URL) -> Void = { _ in }
 
+    /// Where a program that wants to be on the page gets its answer, on the Mac.
+    @ObservationIgnored public var openSettings: () -> Void = {}
+
     @ObservationIgnored private let helper: any Helper
     @ObservationIgnored private var known = Page.Known()
     @ObservationIgnored private var around: [Other] = []
@@ -207,8 +211,18 @@ public final class Store {
         switch what {
         case .up, .mail: soon()
         case .around: soonAround()
-        case .down, .devices: break
+        // Something was chosen: whose rows are here, or that sorting goes on.
+        case .devices: chosen()
+        case .down: break
         }
+    }
+
+    /// What was chosen shows at once, so nothing waits for its turn.
+    func chosen() {
+        githubAsked = nil
+        retrySort?.cancel()
+        retrySort = nil
+        soon()
     }
 
     /// News comes in bursts: a thread that arrives is added, then updated.
@@ -258,11 +272,11 @@ public final class Store {
             sorting = false
             if let value = answer.value { take(value) }
             if answer.value == nil || left >= before {
-                trouble = answer.away ? .away : .claude
+                trouble = answer.away ? .away : answer.value?.waits == true ? .limit : .claude
                 retrySort = later(600) { $0.retrySort = nil; $0.sortNew() }
                 return
             }
-            if trouble == .claude { trouble = nil }
+            if trouble == .claude || trouble == .limit { trouble = nil }
             sortNew()
         }
     }
@@ -380,6 +394,8 @@ public final class Store {
         guard let row = row(id) else { return }
         if let url = URL(string: row.url), url.scheme == "https" {
             openPage(url)
+        } else if row.source == "ask" {
+            openSettings()
         } else if !row.block.isEmpty {
             Task { _ = await helper.ask(["go", row.block], input: Data(), timeout: 10) }
         }

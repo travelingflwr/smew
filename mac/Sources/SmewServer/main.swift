@@ -1,8 +1,8 @@
 import AppKit
 import SmewCore
 
-/// Smew in the menu bar: the server, and a smew that says whether anything needs you.
-/// It's quiet until something does, and then it says how many.
+/// Smew in the menu bar: the server, and a smew. It never counts: a number there says how
+/// far behind somebody is, all day. What needs the owner is in the menu, for when they look.
 @MainActor final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let server: Server
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -21,7 +21,6 @@ import SmewCore
 
     func applicationDidFinishLaunching(_: Notification) {
         item.button?.image = Self.smew
-        item.button?.imagePosition = .imageLeading
         let menu = NSMenu()
         menu.delegate = self
         menu.autoenablesItems = false
@@ -39,24 +38,18 @@ import SmewCore
         show()
     }
 
-    private var wanting: Int { (server.store.counts[.needs] ?? 0) + (server.store.counts[.trouble] ?? 0) }
-
-    /// Again whenever the counts change.
+    /// Dimmed while there's no mail to be had, and otherwise always the same.
     private func show() {
         withObservationTracking {
-            item.button?.title = wanting > 0 ? " \(wanting)" : ""
-            item.button?.appearsDisabled = !server.store.loaded || server.store.trouble != nil
-            item.button?.setAccessibilityLabel("Smew. " + summary)
+            item.button?.appearsDisabled = !server.store.loaded || server.store.trouble == .hey || server.store.trouble == .helper
+            item.button?.setAccessibilityLabel("Smew")
         } onChange: { [weak self] in Task { @MainActor in self?.show() } }
     }
 
     private var summary: String {
         let store = server.store
         if !store.loaded { return store.trouble == nil ? "Getting your mail…" : "No mail from HEY" }
-        let said = [(State.needs, "need you", "needs you"), (.trouble, "in trouble", "in trouble"), (.moving, "moving", "moving"), (.new, "new", "new")].compactMap { state, many, one in
-            (store.counts[state]).flatMap { $0 > 0 ? "\($0) \($0 == 1 ? one : many)" : nil }
-        }
-        return said.isEmpty ? "Nothing needs you" : said.joined(separator: " · ")
+        return (store.counts[.needs] ?? 0) + (store.counts[.trouble] ?? 0) == 0 ? "Nothing needs you" : "For when you have a moment"
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -75,6 +68,7 @@ import SmewCore
         if server.phones.phones.isEmpty { add("No other devices") }
         for phone in server.phones.phones { add(phone.name + (server.phones.here.contains(phone.id) ? "  ● here now" : "")) }
         menu.addItem(.separator())
+        add("Settings…", #selector(settings))
         add("Quit Smew", #selector(quitAll))
 
         func add(_ title: String, _ action: Selector? = nil) {
@@ -88,7 +82,9 @@ import SmewCore
     /// The window is the app this one is inside of.
     private var app: URL { Bundle.main.bundleURL.appending(path: "../../../..").standardizedFileURL }
     @objc private func openSmew() { NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) }
-    @objc private func write() { NSWorkspace.shared.open([URL(string: "smew://write")!], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) }
+    @objc private func write() { tell("write") }
+    @objc private func settings() { tell("settings") }
+    private func tell(_ what: String) { NSWorkspace.shared.open([URL(string: "smew://\(what)")!], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) }
     @objc private func check() { server.store.refresh(); server.phones.tell() }
     /// The window goes first, as what was just decided there is sent through here.
     @objc private func quitAll() {

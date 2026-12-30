@@ -24,6 +24,9 @@ public struct ProgramHelper: Helper {
         self.environment = environment
     }
 
+    /// The same one, told something more.
+    func with(_ more: [String: String]) -> ProgramHelper { ProgramHelper(path: path, environment: environment.merging(more) { $1 }) }
+
     public func ask(_ words: [String], input: Data, timeout: TimeInterval) async -> Reply {
         await withCheckedContinuation { done in
             // It blocks a thread while the program runs, so not one of Swift's own few.

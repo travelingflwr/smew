@@ -24,7 +24,7 @@ public actor OneSorter: Helper {
 /// The owner's phone and iPad, and the door they come in by. There's no door until
 /// one of them is asked for, it's only on Tailscale, and it's shut when the last one goes.
 @MainActor @Observable public final class Phones {
-    public struct Phone: Codable, Identifiable, Sendable { public var id, name: String; var key: Data; public var added: Date }
+    public struct Phone: Codable, Identifiable, Sendable { public var id, name: String; var key: Data; public var added: Date; public var seen: Date? }
     public typealias Door = Devices.Door
 
     public private(set) var phones: [Phone] = [] { didSet { changed() } }
@@ -168,7 +168,10 @@ public actor OneSorter: Helper {
         Task {
             if window { try? await serveWindow(wire) } else { try? await serve(wire) }
             wire.close()
-            wires[ObjectIdentifier(wire)] = nil
+            if let id = wires.removeValue(forKey: ObjectIdentifier(wire))?.phone, let i = phones.firstIndex(where: { $0.id == id }) {
+                phones[i].seen = Date()
+                try? keep()
+            }
             here = Set(wires.values.compactMap(\.phone)).subtracting([Self.window])
         }
     }
@@ -295,7 +298,12 @@ public actor OneSorter: Helper {
             case "remove": if asked.words.count == 3 { remove(asked.words[2]) }
             default: break
             }
-            let now = Devices.Now(devices: phones.map { .init(id: $0.id, name: $0.name, here: here.contains($0.id)) }, invite: invite?.url, door: door)
+            let now = Devices.Now(devices: phones.map { .init(id: $0.id, name: $0.name, here: here.contains($0.id), seen: $0.seen) }, invite: invite?.url, door: door)
+            return Told(n: asked.n, kind: .said, data: (try? JSONEncoder().encode(now)) ?? Data())
+        case "settings":
+            guard let chooser else { return Told(n: asked.n, kind: .failed) }
+            let (now, new) = await chooser.now(Array(asked.words.dropFirst()))
+            if new { chosen(); changed(); tell() }
             return Told(n: asked.n, kind: .said, data: (try? JSONEncoder().encode(now)) ?? Data())
         case "go" where asked.words.count == 2 && !asked.words[1].hasPrefix("-"): return await ask(asked, 10)
         case "leave": // for a newer one: launchd starts it again
@@ -306,6 +314,11 @@ public actor OneSorter: Helper {
     }
     /// Told when a window asks the server to make room for a newer one.
     @ObservationIgnored public var leave: () -> Void = {}
+
+    /// What the owner chose, for a window to change. A phone can't.
+    @ObservationIgnored public var chooser: Chooser?
+    /// Told when something was chosen.
+    @ObservationIgnored public var chosen: () -> Void = {}
 
     private func changed() {
         for one in wires.values where one.phone == Self.window { Task { try? await one.wire.say(Told(kind: .devices)) } }

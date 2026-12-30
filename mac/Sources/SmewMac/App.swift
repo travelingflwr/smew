@@ -11,12 +11,34 @@ import SwiftUI
             SmewView(desk: shell.desk, madeUp: shell.madeUp)
                 .frame(minWidth: 380, minHeight: 360)
                 .onOpenURL { shell.opened($0) }
+                .modifier(OpensSettings(desk: shell.desk))
         }
         .defaultSize(width: 760, height: 880)
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .appSettings) { Button("Settings…") { shell.desk.openSettings?() }.keyboardShortcut(",") }
             TextSizeCommands(desk: shell.desk)
+        }
+
+        Window(Self.settings, id: "settings") {
+            SettingsView(desk: shell.desk).frame(minWidth: 440, minHeight: 300)
+        }
+        .defaultSize(width: 580, height: 440)
+        .windowStyle(.hiddenTitleBar)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+    }
+    static let settings = "Smew Settings"
+}
+
+private struct OpensSettings: ViewModifier {
+    let desk: Desk
+    @Environment(\.openWindow) private var open
+    func body(content: Content) -> some View {
+        content.onAppear {
+            desk.openSettings = { open(id: "settings") }
+            desk.store.openSettings = { desk.settingsPage = "Sources"; open(id: "settings") }
         }
     }
 }
@@ -47,6 +69,7 @@ import SwiftUI
         line = MacHelper(socket: own?.socket ?? Server.socket) { heard in Task { @MainActor in hear.heard(heard) } }
         desk = Desk(Store(helper: line))
         desk.devices = Devices(line)
+        desk.settings = Chosen(line)
         super.init()
         hear.desk = desk
     }
@@ -55,6 +78,7 @@ import SwiftUI
         func heard(_ what: Heard) {
             desk?.store.heard(what)
             if what == .devices { desk?.devices?.look() }
+            if what != .down, desk?.settings?.now != nil { desk?.settings?.look() }
         }
     }
 
@@ -75,8 +99,15 @@ import SwiftUI
         }
         Look.start(desk)
     }
-    /// From the menu bar: a new letter.
-    func opened(_ url: URL) { if url.scheme == "smew", url.host() == "write" { desk.store.compose() } }
+    /// From the menu bar: a new letter, or the settings.
+    func opened(_ url: URL) {
+        guard url.scheme == "smew" else { return }
+        switch url.host() {
+        case "write": desk.store.compose()
+        case "settings": desk.openSettings?()
+        default: break
+        }
+    }
 
     /// From the run loop itself. Asked from inside a task, quitting would wait for the
     /// main queue while holding it, and what was decided last would never be sent.
@@ -97,7 +128,7 @@ import SwiftUI
     /// Two fingers across a row take hold of it; up and down still scroll. Which of
     /// the two it is gets decided once, by how the fingers set off.
     private func swiped(_ event: NSEvent) -> Bool {
-        guard event.hasPreciseScrollingDeltas else { return false }
+        guard event.hasPreciseScrollingDeltas, event.window?.title != SmewApp.settings else { return false }
         if !event.momentumPhase.isEmpty { return way == .across } // it has been let go of
         // The row goes where the fingers go, whichever way scrolling is set.
         let (x, y) = (event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX, event.scrollingDeltaY)
@@ -113,6 +144,10 @@ import SwiftUI
     }
 
     private func pressed(_ event: NSEvent) -> Bool {
+        if event.window?.title == SmewApp.settings {
+            if event.keyCode == 53 { event.window?.close() }
+            return event.keyCode == 53
+        }
         let held = event.modifierFlags.intersection([.command, .control, .option])
         guard held.isEmpty || held == .command else { return false }
         let names: [UInt16: String] = [125: "down", 126: "up", 36: "return", 76: "return", 53: "escape", 49: "space", 116: "pageup", 121: "pagedown"]

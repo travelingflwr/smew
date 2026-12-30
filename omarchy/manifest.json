@@ -4,8 +4,8 @@
   "name": "Smew",
   "version": "1.0.0",
   "author": "travelingflwr",
-  "description": "How many things need you, and a click to Smew",
+  "description": "A quiet smew, and a click to your page",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
-  "barWidget": { "displayName": "Smew", "description": "How many things need you, and a click to Smew", "category": "Tools", "allowMultiple": false, "defaultSection": "right" }
+  "barWidget": { "displayName": "Smew", "description": "A quiet smew, and a click to your page", "category": "Tools", "allowMultiple": false, "defaultSection": "right" }
 }

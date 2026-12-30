@@ -76,6 +76,7 @@ enum Words {
         case .away: from.map { "Can't reach your Mac. This is from \(clock($0))." } ?? "Can't reach your Mac. Is Tailscale on?"
         #endif
         case .claude: "Claude couldn't sort the new mail. Trying again in 10 minutes."
+        case .limit: "Today's limit for Claude is reached, so new mail waits unsorted."
         case .undone: "HEY didn't do that, so it's back on the list."
         case .unsent: "HEY didn't say it was sent. Look in All Mail before you send it again."
         case .rules: "Smew couldn't keep that rule."

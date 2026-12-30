@@ -41,7 +41,11 @@ struct SheetView: View {
         Entry("Check for mail", "R", desk) { store.refresh() }
         if !store.idle.isEmpty { Entry("Let go of what's done or quiet", "L", desk) { store.letGo() } }
         Entry("What you taught Smew", "", desk) { store.fetchRules(); desk.sheet = .rules }
+        #if os(macOS)
+        if let open = desk.openSettings { Entry("Settings", "⌘ ,", desk, open) }
+        #else
         Entry("What Claude has cost", "", desk) { store.fetchCosts(); desk.costsShown = true }
+        #endif
         if desk.hasLink { Entry(desk.pairing == nil ? "Your other devices" : "Your Mac", "", desk) { desk.sheet = .link } }
         Entry("Font and size", "F", desk) { desk.sheet = .fonts }
         Entry(roomy ? "Swipes" : "Keys and swipes", "?", desk) { desk.sheet = .keys }
@@ -77,12 +81,7 @@ struct SheetView: View {
 
     @ViewBuilder private var rules: some View {
         Text("What you taught Smew").bold()
-        ForEach(Array(store.rules.enumerated()), id: \.offset) { i, rule in
-            HStack { Text(rule); Spacer(); WordButton(word: "forget", type: type) { store.forget(i) } }
-        }
-        .frame(maxWidth: size * 40)
-        Line(hint: "Another rule, in your own words", text: $rule, type: type) { store.teach(rule); rule = "" }.frame(maxWidth: size * 40)
-        Text("Claude reads the list again after each change.").foregroundStyle(Plumage.dim)
+        RulesView(desk: desk)
     }
 
     @ViewBuilder private var fonts: some View {
@@ -128,6 +127,21 @@ struct SheetView: View {
                 GridRow { Text(key).bold().foregroundStyle(Plumage.accent); Text(does) }
             }
         }
+    }
+}
+
+/// The owner's rules, and room for one more.
+struct RulesView: View {
+    let desk: Desk
+    @SwiftUI.State private var rule = ""
+    var body: some View {
+        let (store, type) = (desk.store, desk.type)
+        ForEach(Array(store.rules.enumerated()), id: \.offset) { i, rule in
+            HStack { Text(rule); Spacer(); WordButton(word: "forget", type: type) { store.forget(i) } }
+        }
+        .frame(maxWidth: type.size * 40)
+        Line(hint: "Another rule, in your own words", text: $rule, type: type) { store.teach(rule); rule = "" }.frame(maxWidth: type.size * 40)
+        Text("Claude reads the list again after each change.").foregroundStyle(Plumage.dim)
     }
 }
 

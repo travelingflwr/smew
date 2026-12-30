@@ -3,7 +3,7 @@ import Observation
 
 /// Who may come in, as a window sees it. The server is the one that decides.
 @MainActor @Observable public final class Devices {
-    public struct Device: Codable, Identifiable, Sendable { public var id, name: String; public var here: Bool }
+    public struct Device: Codable, Identifiable, Sendable { public var id, name: String; public var here: Bool; public var seen: Date? }
     public enum Door: String, Codable, Sendable { case shut, opening, open, noTailscale, stuck }
     struct Now: Codable, Sendable { var devices: [Device]; var invite: URL?; var door: Door }
 

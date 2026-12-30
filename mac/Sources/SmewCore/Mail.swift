@@ -71,7 +71,8 @@ struct Other: Decodable, Sendable {
     }
 }
 
-struct Listing: Decodable { var items: [Item]; var left: Int? }
+/// `waits`: the owner's limit for the day is reached, so nothing more is sorted.
+struct Listing: Decodable { var items: [Item]; var left: Int?; var waits: Bool? }
 struct Things: Decodable { var things: [Other] }
 struct Acted: Decodable { var kept: [String] }
 struct Rules: Decodable { var rules: [String] }

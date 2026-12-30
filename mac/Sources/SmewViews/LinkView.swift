@@ -62,18 +62,20 @@ struct DevicesView: View {
     let desk: Desk
     private var type: Type { desk.type }
     private var size: CGFloat { type.size }
+    /// In the settings, which has the title and is closed by itself.
+    var page = false
     @SwiftUI.State private var copied = false
 
     var body: some View {
-        Text("Your other devices").bold()
+        if !page { Text("Your other devices").bold() }
         ForEach(devices.devices) { device in
             HStack(spacing: 0) {
-                Text(device.name)
-                Text(device.here ? "  ● here now" : "").foregroundStyle(Plumage.green)
+                Text(device.name).bold(page)
+                Text(device.here ? "  ● here now" : device.seen.map { "  " + SettingsView.ago($0) } ?? "").foregroundStyle(device.here ? Plumage.green : Plumage.dim)
                 Spacer(minLength: size)
                 WordButton(word: "remove", tone: Plumage.red, type: type) { devices.remove(device.id) }
             }
-            .frame(maxWidth: size * 40)
+            .frame(maxWidth: page ? .infinity : size * 40)
         }
         if let invite = devices.invite {
             if let code = Self.code(invite.absoluteString) {
@@ -98,7 +100,7 @@ struct DevicesView: View {
         }
         HStack(spacing: 0) {
             if devices.invite == nil { WordButton(word: "add one", type: type) { devices.add() } }
-            WordButton(word: "close", type: type) { desk.sheet = nil }
+            if !page { WordButton(word: "close", type: type) { desk.sheet = nil } }
         }
     }
 

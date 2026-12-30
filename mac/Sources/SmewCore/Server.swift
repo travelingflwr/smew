@@ -23,22 +23,27 @@ import Foundation
         let given = ProcessInfo.processInfo.environment
         let look = given["SMEW_LOOK"] != nil
         madeUp = look || given["SMEW_MADE_UP"] != nil
-        let helper: any Helper
+        // Made-up mail has its own devices, so that it never ends up on a real one's list.
+        let folder = look ? FileManager.default.temporaryDirectory.appending(path: "smew-" + UUID().uuidString.prefix(8)) : Self.folder
+        let helper: @Sendable (Choices.Model?) -> any Helper
         if madeUp {
             // Silly mail, unless it's for a test that needs the other kind.
             let log = FileManager.default.temporaryDirectory.appending(path: "smew-made-up.log").path
             let environment = ["SMEW_FAKE": given["SMEW_FAKE"] ?? "answers", "SMEW_LOG": given["SMEW_LOG"] ?? log]
-            helper = look || given["SMEW_FAKE"] != nil ? ProgramHelper(path: resources.path + "/fake_helper", environment: environment) : MadeUpHelper()
+            let one: any Helper = look || given["SMEW_FAKE"] != nil ? ProgramHelper(path: resources.path + "/fake_helper", environment: environment) : MadeUpHelper()
+            helper = { _ in one }
         } else {
-            helper = ProgramHelper(path: resources.path + "/helper/smewmail", environment: Self.path)
+            let one = ProgramHelper(path: resources.path + "/helper/smewmail", environment: Self.path)
+            helper = { $0.map { one.with(["SMEW_MODEL": $0.id]) } ?? one }
         }
-        let one = OneSorter(helper)
+        let chooser = Chooser(file: folder.appending(path: madeUp ? "made-up-settings.json" : "settings.json"), helper: helper)
+        let one = OneSorter(chooser)
         store = Store(helper: one)
-        // Made-up mail has its own devices, so that it never ends up on a real one's list.
-        let folder = look ? FileManager.default.temporaryDirectory.appending(path: "smew-" + UUID().uuidString.prefix(8)) : Self.folder
         socket = madeUp ? folder.appending(path: "made-up-\(getpid()).sock") : Self.socket
         phones = Phones(helper: one, file: folder.appending(path: madeUp ? "made-up-phones.json" : "phones.json"),
                         name: Host.current().localizedName ?? "Your Mac", port: madeUp ? 47378 : 47377, madeUp: madeUp, build: build)
+        phones.chooser = chooser
+        phones.chosen = { [store] in store.chosen() }
         phones.acted = { [store] in store.soon() }
         try phones.letWindowsIn(at: socket)
     }
