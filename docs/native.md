@@ -85,7 +85,8 @@ writes to it. It tells conversations as ordinary items of the `list`, with `sour
 - What is seen here stays unread in Messages: no program may change that.
 
 macOS wants Full Disk Access for the server to read the file, and asks once before the
-first text is sent.
+first text is sent. It counts the server as part of the app around it, so the one to turn
+on is Smew, not SmewServer.
 
 ## What reaches outside the app
 

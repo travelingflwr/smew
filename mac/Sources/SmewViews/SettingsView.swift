@@ -81,7 +81,7 @@ public struct SettingsView: View {
         VStack(alignment: .leading, spacing: size) {
             if !texts.access {
                 VStack(alignment: .leading, spacing: size * 0.2) {
-                    Text("Computer says no: macOS only lets Smew read Messages with Full Disk Access. Turn on SmewServer there, then start it again here.")
+                    Text("Computer says no: macOS only lets Smew read Messages with Full Disk Access. Turn on Smew there, then start it again here.")
                         .foregroundStyle(Plumage.yellow).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 0) {
                         WordButton(word: "open System Settings", type: type) {
