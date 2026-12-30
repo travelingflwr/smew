@@ -902,6 +902,15 @@ private slots:
         QTRY_VERIFY(text("calmDetail").contains("Boots arrive Tuesday"));
         if (!pictures.isEmpty())
             window->grabWindow().save(pictures + "/calm.png");
+        QVERIFY(!item(root, "feather")->isVisible());
+
+        // Nothing is left at all: a feather.
+        qputenv("SMEW_FAKE", "empty");
+        backend.refresh();
+        QTRY_VERIFY(item(root, "feather")->isVisible());
+        QTRY_VERIFY(item(root, "saying")->isVisible());
+        if (!pictures.isEmpty())
+            window->grabWindow().save(pictures + "/empty.png");
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

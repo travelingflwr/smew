@@ -327,6 +327,14 @@ ApplicationWindow {
                     onAsked: win.askWhy(row)
                 }
 
+                Feather {
+                    objectName: "feather"
+                    anchors.centerIn: parent
+                    height: parent.height - win.textSize * 3
+                    plumage: win.plumage
+                    visible: list.count === 0 && backend.loaded && backend.view === "list" && !backend.trouble
+                }
+
                 Label {
                     objectName: "empty"
                     anchors.centerIn: parent

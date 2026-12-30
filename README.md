@@ -26,7 +26,7 @@ It's light by day and dark by night, as the computer is.
 Rows don't have to be mail. Your pull requests are there (through `gh`), and so are
 Claude Code agents that [agentpad](https://github.com/travelingflwr/agentpad) follows.
 Any program can add one: see `docs/things.md`. When nothing needs you, it says that,
-and what it's keeping an eye on.
+and what it's keeping an eye on. When nothing is left at all, there's a feather.
 
 Open any mail to answer it, in Claude's words or your own, or to pass it on. `N` starts a
 new one: names complete as you type, and Claude can write that too, from a few words.

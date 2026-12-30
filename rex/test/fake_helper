@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Made-up mail in the helper's format, for tests. SMEW_FAKE=slow takes a while
-to sort, SMEW_FAKE=down can't."""
+to sort, SMEW_FAKE=down can't, and SMEW_FAKE=empty has none."""
 import json, os, sys, time, datetime
 DUCK = "iVBORw0KGgoAAAANSUhEUgAAAVAAAAD8CAIAAACuI2uvAAAEuUlEQVR42u3dsQ3CMBRFUQahoIiSieioaKiZhIIZoGAGamYhWzABkoWMbP9/pDsAMj6vs7LZ7mZJSdo4Agl4ScBLAl4S8JKAlwS8JOAlAS8JeEnASwJeAl4S8GrW6XgYIv8U8AJewAt4AS/gBTzwwAt44IEX8MADL+CBB17AAw888AIeeOAFPPDAC3jggRfwAl7AC3iMv7eu7yEyDcALeOCBF/ACHnjgBTzwwAt44IEX8MADL+CBB17AAw888AIeeOAFPPDAC3jggRfwwAMv4IEHHuNMmQbggQceeOCBB17AAw+8gAceeAEPPPACHnjggRfwwAMv4IEHXsADDzzwwAMPPPDAAw888MADDzzwwAMPfD7GyzxVzzQAL+CBB17AAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAt44IEHXsADD7yABx74Fl1vzyFqyzjeNAAPPPDAAw888MALeOCBF/DAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAA5/1eewo4D2PBR544IEHHnjggQceeOCBBx544IEX8MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw98r7X97CTGAh544AU88MADL+CBB17AAw+8gAceeOCBBx544IEHHnjggQceeOCBBx544IEX8MADL+CBB17AAw888AI+B+Py3xlvmIAHHnjgBTzwwAt44IEX8MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAC3jggcfYo9d64Ecp3tgBDzzwwAt44IEHHnjggQceeOCBBx544IEHHnjggQceeOCBBx544IEHHnjggQceeOCBBx544IEHHnjgBTzwwGMsAQ+8BDzwAh544AU88MALeOCBF/DAAy/ggQdewAMPvIAHHngBDzzwAh544AU88BLwwAt44IH/vWWeggU88MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADD7znsb1OA8b9BzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwOfOZycxjhHwwAMPvIAHHnjggQceeOCBBx544AU88MALeOCBF/DAAy/ggQdewAMPvIAHHngBDzzwwAMv4IGPC37/uKti5ZfJiNTFWV7m+wk88MADL+CBB17AAw+8gAceeOCBBx544IEHHnjggQceeOCBBx544IEHHnjggQceeOCBBx544IEHXsADD/x/Ol9ehRmRnI3yH41yk4EHHnjgHRPwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888G4y8MAD7yYDDzzwwDsm4IEHPmLmRp7HAg+8gAdeAh54CXjgJeCBl4AHXgIeeAl44CXggZeAB14CHngBDzzwAh544AW8jJ2AF/ACXsALeAEv4AW8gBfwAl7AC3gBL+AFPPACHnjgBbyzAl7AC3gBL+AFvDrpA1lzF30bQelRAAAAAElFTkSuQmCC"
 now = datetime.datetime.now(datetime.timezone.utc)
@@ -32,6 +32,7 @@ if os.environ.get("SMEW_FAKE") in ("answers", "unsent"):
     items[-1]["verdict"].update(waiting="Sam", why="You asked last, and Sam hasn't answered")
     items += [it(15, "Kim Bo", "Keys", 5, "moving", "Kim is bringing the keys", thing="keys")]
     items[-1]["verdict"].update(waiting="Kim")
+if os.environ.get("SMEW_FAKE") == "empty": items = []
 if os.environ.get("SMEW_FAKE") == "calm":
     items = [i for i in items if i["verdict"]["status"] in ("done", "quiet", "moving")]
 verb = sys.argv[1]

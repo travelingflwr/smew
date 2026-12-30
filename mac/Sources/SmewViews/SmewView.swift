@@ -144,6 +144,11 @@ public struct SmewView: View {
         }
         .foregroundStyle(Plumage.dim)
         .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            if store.place == .list, store.loaded, store.trouble == nil { Feather().padding(.vertical, size * 1.5).transition(.opacity) }
+        }
+        .animation(still ? nil : .easeOut(duration: 1.2), value: store.loaded)
     }
 
     private var footer: some View {
