@@ -67,7 +67,7 @@ public struct SettingsView: View {
         }
         if let access = desk.interrupting?.now?.access {
             Choice("Contacts", type, dot: access == .yes ? Plumage.green : access == .no ? Plumage.red : Plumage.dim,
-                   about: access == .yes ? "" : access == .no ? "macOS says no" : "not asked yet",
+                   about: access == .yes ? "" : access == .no ? "computer says no" : "not asked yet",
                    note: access == .no ? "Turn Smew on in System Settings, Privacy & Security, Contacts." : "To know who somebody is, by any of their addresses. It stays on this Mac.") { EmptyView() }
         }
         Choice("iMessage", type, dot: Plumage.dim, about: "next", note: "Messages from this Mac, on the same page.") { EmptyView() }
@@ -82,7 +82,7 @@ public struct SettingsView: View {
             }
             Line(hint: "A name in your Contacts", text: $name, type: type) { gate.find(name) }.frame(maxWidth: size * 40)
             if now.access == .no {
-                Text("macOS says no. Turn Smew on in System Settings, Privacy & Security, Contacts.").foregroundStyle(Plumage.red)
+                Text("Computer says no. Turn Smew on in System Settings, Privacy & Security, Contacts.").foregroundStyle(Plumage.red)
             }
             ForEach(now.found.filter { one in !now.people.contains { $0.id == one.id } }) { one in
                 Choice(one.name, type, about: Self.ways(one)) { WordButton(word: "add", type: type) { gate.add(one.id); name = "" } }
