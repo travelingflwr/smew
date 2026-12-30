@@ -32,6 +32,8 @@ enum Launch {
 
     /// An older server makes room for the one that came with this window.
     static func renew(_ server: MacHelper) async {
+        // It says which one it is once the line is up, which takes a moment.
+        for _ in 0..<150 where await server.build == nil { try? await Task.sleep(for: .milliseconds(200)) }
         guard let old = await server.build, old != Server.build(of: program) else { return }
         _ = await server.ask(["leave"], input: Data(), timeout: 5)
         for _ in 0..<60 where await server.build == old {
