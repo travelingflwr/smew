@@ -265,7 +265,7 @@ ApplicationWindow {
                 id: cc
                 objectName: "cc"
                 look: root.look
-                name: qsTr("Copy")
+                name: qsTr("Cc")
                 visible: root.open && (root.ready || root.making) && (root.changing || text !== "")
                 onDone: reply.forceActiveFocus()
             }
@@ -273,8 +273,8 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 visible: root.making
                 spacing: 0
-                Label { Layout.preferredWidth: Math.round(root.size * 5.6); text: qsTr("Subject"); color: root.look.dim; font.pixelSize: root.size }
-                Line { id: subject; objectName: "subject"; look: root.look; Layout.fillWidth: true; onAccepted: reply.forceActiveFocus() }
+                Label { Layout.rightMargin: Math.round(root.size * 0.85); text: qsTr("Subject"); color: root.look.dim; font.pixelSize: root.size }
+                Line { id: subject; objectName: "subject"; look: root.look; bare: true; Layout.fillWidth: true; onAccepted: reply.forceActiveFocus() }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -333,8 +333,12 @@ ApplicationWindow {
                     color: theme.foreground
                     font.family: root.look.family
                     font.pixelSize: root.size
-                    padding: Math.round(root.size * 0.7)
-                    background: Rectangle { color: root.look.raised; radius: Math.min(4, theme.radius) }
+                    padding: 0
+                    topPadding: Math.round(root.size * 0.5)
+                    bottomPadding: topPadding
+                    background: Item {
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: reply.activeFocus ? theme.accent : root.look.line }
+                    }
                 }
             }
             Label {

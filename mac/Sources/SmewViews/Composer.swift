@@ -51,7 +51,7 @@ struct Composer: View {
     @ViewBuilder private var envelope: some View {
         if open {
             people("To", .to, Binding { desk.to } set: { desk.to = $0 })
-            if changing || !desk.cc.isEmpty { people("Copy", .cc, Binding { desk.cc } set: { desk.cc = $0 }) }
+            if changing || !desk.cc.isEmpty { people("Cc", .cc, Binding { desk.cc } set: { desk.cc = $0 }) }
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text("To \(draft.to.joined(separator: ", "))" + (draft.cc.isEmpty ? "" : ", copy to \(draft.cc.joined(separator: ", "))"))
@@ -78,13 +78,13 @@ struct Composer: View {
                     .menuStyle(.button).buttonStyle(.plain).fixedSize()
             }
             Spacer(minLength: 0)
-            if !changing && desk.cc.isEmpty { WordButton(word: "copy to…", tone: Plumage.dim, type: type) { changing = true; focus = .cc } }
+            if !changing && desk.cc.isEmpty { WordButton(word: "copy to…", tone: Plumage.dim, type: type) { changing = true; Task { focus = .cc } } } // once the line is there
         }
     }
 
     private func field(_ name: String, _ which: Field, _ text: Binding<String>, _ done: @escaping () -> Void) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(name).foregroundStyle(Plumage.dim).frame(width: size * 5.6, alignment: .leading)
+            Text(name).foregroundStyle(Plumage.dim).fixedSize().padding(.trailing, (size * 0.85).rounded())
             TextField("", text: text)
                 .textFieldStyle(.plain)
                 .foregroundStyle(which == .subject ? Plumage.foreground : Plumage.magenta)
@@ -117,7 +117,6 @@ struct Composer: View {
                     Chip(word: one.full, tone: Plumage.magenta, type: type) { line.wrappedValue = Desk.complete(line.wrappedValue, with: one); focus = which }
                 }
             }
-            .padding(.leading, size * 5.6)
         }
     }
 
@@ -132,8 +131,10 @@ struct Composer: View {
                         .padding(.leading, 5).allowsHitTesting(false)
                 }
             }
-            .padding((size * 0.5).rounded())
-            .background(Plumage.raised, in: .rect(cornerRadius: 4))
+            // On the page itself, like the lines above it. The editor keeps 5 points to itself.
+            .padding(.leading, -5)
+            .padding(.vertical, (size * 0.3).rounded())
+            .overlay(alignment: .bottom) { (focus == .text ? Plumage.accent : Plumage.line).frame(height: 1) }
             .frame(minHeight: size * (draft.kind == .forward ? 4 : 6), maxHeight: draft.kind == .new ? .infinity : size * 14)
             .accessibilityLabel("The letter")
     }

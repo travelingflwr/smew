@@ -72,7 +72,7 @@ import XCTest
         app.buttons["never mind"].tap()
         app.buttons["close"].tap()
 
-        if pad { app.typeKey("n", modifierFlags: []) } else { app.buttons["write"].tap() }
+        app.buttons["write"].tap()
         XCTAssert(app.textFields["Subject"].waitForExistence(timeout: 15))
         app.buttons["send"].tap()
         XCTAssert(text("Who is it to?").waitForExistence(timeout: 15))
@@ -86,6 +86,11 @@ import XCTest
         XCTAssert(app.buttons["bring it back"].waitForExistence(timeout: 15))
         app.buttons["bring it back"].tap()
         XCTAssertEqual(app.textFields["Subject"].value as? String, "The pond")
+        app.buttons["copy to…"].tap()
+        XCTAssert(app.textFields["Cc"].waitForExistence(timeout: 15))
+        app.textFields["Cc"].typeText("quack")
+        XCTAssertEqual(app.textFields["Cc"].value as? String, "quack")
+        keep("cc")
     }
 
     func testKeys() throws {
@@ -114,6 +119,10 @@ import XCTest
         XCTAssert(text("nobody answered yet").waitForExistence(timeout: 15))
         back() // from the line to type in
         XCTAssert(text("nobody answered yet").waitForNonExistence(timeout: 15))
+        key("n")
+        XCTAssert(text("New email").waitForExistence(timeout: 15))
+        back()
+        XCTAssert(text("New email").waitForNonExistence(timeout: 15))
         key("s")
         XCTAssert(text("1 email seen").waitForExistence(timeout: 15))
     }

@@ -72,8 +72,10 @@ public struct SmewView: View {
             if store.place == .all { WordButton(word: "back to the list", type: type) { store.place = .list } }
             Spacer()
             Text(store.sorting ? "Claude is reading…" : "").foregroundStyle(Plumage.dim).padding(.trailing, size)
-            // With keys it's N, and it's in the menu.
-            if roomy { WordButton(word: "write", type: type) { store.compose() } }
+            // On a Mac it's N, and it's in the menu.
+            #if os(iOS)
+            WordButton(word: "write", type: type) { store.compose() }
+            #endif
         }
         .modifier(Swiped(id: Desk.header, desk: desk))
         .contentShape(.rect)

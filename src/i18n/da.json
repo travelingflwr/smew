@@ -150,7 +150,7 @@
   "Asking HEY who it goes to…": "Spørger HEY, hvem den går til…",
   "Can't reach your Mac. Is Tailscale on?": "Kan ikke få fat i din Mac. Er Tailscale tændt?",
   "Claude couldn't write it. What was here still is.": "Claude kunne ikke skrive den. Det, der stod her, er her stadig.",
-  "Copy": "Kopi",
+  "Cc": "Cc",
   "Forwarding to %1.": "Sender videre til %1.",
   "From %1": "Fra %1",
   "HEY didn't say who it goes to. Try again in a moment.": "HEY sagde ikke, hvem den går til. Prøv igen om lidt.",

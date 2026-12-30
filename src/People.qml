@@ -22,11 +22,12 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: 0
-        Label { Layout.preferredWidth: Math.round(root.look.textSize * 5.6); text: root.name; color: root.look.dim; font.pixelSize: root.look.textSize }
+        Label { Layout.rightMargin: Math.round(root.look.textSize * 0.85); text: root.name; color: root.look.dim; font.pixelSize: root.look.textSize }
         Line {
             id: line
             objectName: root.objectName + "Line"
             look: root.look
+            bare: true
             Layout.fillWidth: true
             color: root.look.toneOf("needs")
             onAccepted: root.some.length && !/@[^@]+\.[^@]+$/.test(text) ? root.take(root.some[0]) : root.done()
@@ -34,7 +35,6 @@ ColumnLayout {
     }
     Flow {
         Layout.fillWidth: true
-        Layout.leftMargin: Math.round(root.look.textSize * 5.6)
         visible: root.some.length > 0
         spacing: Math.round(root.look.textSize * 0.5)
         Repeater {
