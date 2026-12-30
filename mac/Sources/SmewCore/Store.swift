@@ -15,18 +15,33 @@ public enum Trouble: Sendable {
     case rules // a rule wasn't kept
 }
 
-/// An answer being written. Only `sendDraft` sends one, with the text it's given.
+/// Mail being written: an answer, a letter passed on, or a new one. Only `sendDraft`
+/// sends one, as it was shown.
 public struct Draft: Equatable, Sendable {
     public enum Step: Sendable { case ask, writing, ready, trouble }
+    public enum Kind: Sendable { case answer, forward, new }
+    public var kind = Kind.answer
+    /// The row it's about. Empty for a new letter.
     public var id: String
     public var step: Step
     public var words: String
+    /// The owner writes it, so Claude doesn't write over it.
+    public var byHand = false
+    /// Claude couldn't write it, and what was there still is.
+    public var failed = false
     public var text = ""
     public var subject = ""
     public var from = ""
     public var to: [String] = []
     public var cc: [String] = []
-    var mark: String
+    /// What leaves the list when it's sent, and what the helper is told to do.
+    var mark = "draft"
+    var command: [String] = []
+    var row: Row?
+    /// The thread it answers or passes on.
+    var topic = 0
+
+    public var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 /// What was decided and can still be undone.
@@ -48,6 +63,18 @@ public struct Letter: Equatable, Sendable {
         public var title: String
         public var parts: [Part] = []
         public var here = false
+        public var failed = false
+        public var files: [File] = []
+        var topic = 0
+        /// Its newest message, as it was shown.
+        var newest = ""
+    }
+    /// What came with it. A picture comes by itself; for the rest there's its name.
+    public struct File: Equatable, Sendable, Identifiable {
+        public var id, name: String
+        public var size: Int
+        public var isPicture: Bool
+        public var data: Data?
         public var failed = false
     }
     public var row: Row
@@ -74,6 +101,11 @@ public final class Store {
     public private(set) var held: Held?
     public private(set) var letter: Letter?
     public private(set) var draft: Draft?
+    /// What was put away half written, for a while.
+    public private(set) var dropped: Draft?
+    /// Whom the owner knows, people first, and the owner's own addresses.
+    public private(set) var people: [Person] = []
+    public private(set) var senders: [String] = []
     public private(set) var rules: [String] = []
     public private(set) var costs: Costs?
     public var place = Place.list { didSet { if place != oldValue { rebuild(); refresh() } } }
@@ -95,6 +127,10 @@ public final class Store {
     @ObservationIgnored private var letterNumber = 0
     @ObservationIgnored private var draftNumber = 0
     @ObservationIgnored private var holding: Task<Void, Never>?
+    @ObservationIgnored private var forgetting: Task<Void, Never>?
+    @ObservationIgnored private var askedPeople = false
+    /// Unsent letters that came back while another was being written.
+    @ObservationIgnored private var unsent: [Draft] = []
     @ObservationIgnored private var fading: Task<Void, Never>?
     @ObservationIgnored private var refreshSoon: Task<Void, Never>?
     @ObservationIgnored private var aroundSoon: Task<Void, Never>?
@@ -284,7 +320,10 @@ public final class Store {
     }
 
     public func undo() {
-        guard let held else { return }
+        guard let held else {
+            if let dropped { bringBack(dropped) }
+            return
+        }
         holding?.cancel()
         self.held = nil
         known.gone.subtract(held.marks)
@@ -292,11 +331,18 @@ public final class Store {
         if let draft = held.draft { bringBack(draft) }
     }
 
-    /// An answer that wasn't sent, back beside its mail as it was written.
+    /// What wasn't sent, back as it was written, beside its mail if it has some.
     private func bringBack(_ draft: Draft) {
-        open(draft.id)
-        if letter?.row.id == draft.id { self.draft = draft }
+        if self.draft != nil { return unsent.append(draft) }
+        dropped = nil
+        if let row = draft.row { open(row) } else if letter != nil {
+            letterNumber += 1
+            letter = nil
+        }
+        draftNumber += 1
+        self.draft = draft
     }
+    private func bringNext() { if draft == nil, letter == nil, let next = unsent.popLast() { bringBack(next) } }
 
     private func send() {
         holding?.cancel()
@@ -304,20 +350,20 @@ public final class Store {
         self.held = nil
         var input = Data()
         if let draft = held.draft {
-            struct Sent: Encodable { var text: String; var to, cc: [String] }
-            guard let data = try? JSONEncoder().encode(Sent(text: draft.text, to: draft.to, cc: draft.cc)) else { return }
+            struct Sent: Encodable { var text, subject, from: String; var to, cc: [String] }
+            guard let data = try? JSONEncoder().encode(Sent(text: draft.text, subject: draft.subject, from: draft.from, to: draft.to, cc: draft.cc)) else { return }
             input = data
         }
         sendNumber += 1
         let number = sendNumber
         sending[number] = Task {
-            let answer = await ask(Acted.self, [held.verb.rawValue] + held.marks, input, timeout: 60)
+            let answer = await ask(Acted.self, held.draft?.command ?? [held.verb.rawValue] + held.marks, input, timeout: 60)
             sending[number] = nil
             let back = answer.value?.kept ?? held.marks
             known.gone.subtract(back)
             if !back.isEmpty { trouble = answer.value != nil ? .news : held.draft != nil ? .unsent : .undone }
             rebuild()
-            if !back.isEmpty, let draft = held.draft, self.draft == nil { bringBack(draft) }
+            if !back.isEmpty, let draft = held.draft { bringBack(draft) }
             soon()
         }
     }
@@ -337,12 +383,16 @@ public final class Store {
         } else if !row.block.isEmpty {
             Task { _ = await helper.ask(["go", row.block], input: Data(), timeout: 10) }
         }
+        open(row)
+    }
+
+    private func open(_ row: Row) {
         if row.topics.isEmpty { return }
-        dropDraft()
+        clearDraft()
         letterNumber += 1
         let number = letterNumber
         let titles = Dictionary((known.items + everything).map { ($0.topic, $0.title) }) { first, _ in first }
-        letter = Letter(row: row, mails: row.topics.map { Letter.Mail(title: titles[$0] ?? "") })
+        letter = Letter(row: row, mails: row.topics.map { Letter.Mail(title: titles[$0] ?? "", topic: $0) })
         for (i, topic) in row.topics.enumerated() {
             Task {
                 let thread = await ask(ThreadText.self, ["read", String(topic)], timeout: 30).value
@@ -352,14 +402,34 @@ public final class Store {
                 letter?.mails[i].parts = (thread?.parts ?? []).map {
                     Letter.Part(who: $0.who, email: $0.email, at: date($0.at), text: linked($0.text))
                 }
+                letter?.mails[i].newest = thread?.parts.last?.at ?? ""
             }
+            Task { await fetchFiles(topic, i, number) }
+        }
+    }
+
+    /// What's attached, from HEY. Pictures that a mail only points to on the web
+    /// stay there: fetching one tells the sender that it was read.
+    private func fetchFiles(_ topic: Int, _ i: Int, _ number: Int) async {
+        let files = await ask(FileList.self, ["files", String(topic)], timeout: 30).value?.files ?? []
+        if number != letterNumber || files.isEmpty { return }
+        letter?.mails[i].files = files.map {
+            Letter.File(id: $0.id, name: $0.name, size: $0.size, isPicture: $0.kind.hasPrefix("image/") && $0.kind != "image/svg+xml" && $0.size < 11_000_000)
+        }
+        // One after the other, so that a full album doesn't keep the rest waiting.
+        for n in files.indices where letter?.mails[i].files[n].isPicture == true {
+            let data = await ask(FileData.self, ["file", files[n].id], timeout: 60).value?.data
+            if number != letterNumber { return }
+            letter?.mails[i].files[n].data = data
+            letter?.mails[i].files[n].failed = data == nil
         }
     }
 
     public func closeLetter() {
         letterNumber += 1
         letter = nil
-        dropDraft()
+        clearDraft()
+        bringNext()
     }
 
     // ----------------------------------------------------------- answering
@@ -368,14 +438,16 @@ public final class Store {
     /// Without words it only asks for them. Nothing is sent before sendDraft().
     public func answer(_ id: String, _ said: String = "") {
         if letter?.row.id != id { open(id) }
-        guard let row = letter?.row, row.id == id, !row.answerTo.isEmpty else { return }
+        guard let row = letter?.row, row.id == id, let start = begin(.answer) else { return }
         let words = said.trimmingCharacters(in: .whitespacesAndNewlines)
         draftNumber += 1
         let number = draftNumber
-        draft = Draft(id: id, step: words.isEmpty ? .ask : .writing, words: words, mark: row.answerMark)
+        var new = start
+        (new.step, new.words) = (words.isEmpty ? .ask : .writing, words)
+        draft = new
         if words.isEmpty { return }
         Task {
-            let written = await ask(Written.self, ["draft", row.answerTo], Data(words.utf8), timeout: 150).value
+            let written = await ask(Written.self, ["draft", String(start.topic)], Data(words.utf8), timeout: 150).value
             if number != draftNumber { return } // it was dropped, or asked for again
             guard var draft else { return }
             draft.step = written == nil ? .trouble : .ready
@@ -387,18 +459,125 @@ public final class Store {
         }
     }
 
-    public func dropDraft() {
+    /// A letter about the open mail, or nil when it isn't here yet. An answer to a row
+    /// takes that row off the list; anything else says which message was on the screen.
+    private func begin(_ kind: Draft.Kind) -> Draft? {
+        guard let letter, let first = letter.mails.first else { return nil }
+        let row = letter.row
+        let mail = letter.mails.first { String($0.topic) == row.answerTo } ?? first
+        var draft = Draft(kind: kind, id: row.id, step: .ready, words: "", row: row, topic: mail.topic)
+        if kind == .answer, !row.answerTo.isEmpty {
+            draft.mark = row.answerMark
+            draft.command = ["send", row.answerMark]
+        } else {
+            if mail.newest.isEmpty { return nil }
+            draft.command = [kind == .answer ? "reply" : "forward", "\(mail.topic)@\(mail.newest)"]
+        }
+        draft.subject = mail.title
+        return draft
+    }
+    public var canAnswer: Bool { begin(.answer) != nil }
+    public var canForward: Bool { begin(.forward) != nil }
+
+    /// An answer that the owner writes: HEY only says who it goes to.
+    public func answerByHand() {
+        guard var new = begin(.answer) else { return }
+        draftNumber += 1
+        let number = draftNumber
+        (new.step, new.byHand) = (.writing, true)
+        draft = new
+        Task {
+            let envelope = await ask(Written.self, ["envelope", String(new.topic)], timeout: 30).value
+            guard number == draftNumber, var draft else { return }
+            draft.step = envelope == nil ? .trouble : .ready
+            if let envelope { (draft.subject, draft.from, draft.to, draft.cc) = (envelope.subject, envelope.from, envelope.to, envelope.cc) }
+            self.draft = draft
+        }
+    }
+
+    /// Passes the open mail on, with a few words above it or none.
+    public func forward() {
+        guard let new = begin(.forward) else { return }
+        draftNumber += 1
+        draft = new
+        draft?.byHand = true
+        fetchPeople()
+    }
+
+    /// A new letter.
+    public func compose() {
+        if letter != nil { closeLetter() }
+        if draft != nil { return }
+        draftNumber += 1
+        draft = Draft(kind: .new, id: "", step: .ready, words: "", from: senders.first ?? "", command: ["compose"])
+        fetchPeople()
+    }
+
+    /// Has Claude write the new letter from a few words. What was filled in stays.
+    public func write(_ words: String, _ now: Draft) {
+        let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard draft?.kind == .new, draft?.step == .ready, !words.isEmpty else { return }
+        draftNumber += 1
+        let number = draftNumber
+        var new = now
+        (new.step, new.words, new.failed) = (.writing, words, false)
+        draft = new
+        struct Wish: Encodable { var to: [String]; var subject, words: String }
+        Task {
+            let data = (try? JSONEncoder().encode(Wish(to: new.to, subject: new.subject, words: words))) ?? Data()
+            let written = await ask(Written.self, ["write"], data, timeout: 150).value
+            guard number == draftNumber, var draft else { return }
+            (draft.step, draft.failed) = (.ready, written == nil)
+            if let written { (draft.text, draft.subject) = (written.text, written.subject) }
+            self.draft = draft
+        }
+    }
+
+    /// Asked for once, when they're first needed.
+    public func knowPeople() { fetchPeople() }
+    private func fetchPeople() {
+        if askedPeople { return }
+        askedPeople = true
+        Task {
+            guard let known = await ask(Known.self, ["people"], timeout: 60).value else { askedPeople = false; return }
+            (people, senders) = (known.people, known.from)
+            if draft?.kind == .new, draft?.from.isEmpty == true { draft?.from = known.from.first ?? "" }
+        }
+    }
+
+    private func clearDraft() {
         draftNumber += 1
         if draft != nil { draft = nil }
     }
 
-    /// Sends the draft with this text. It waits like any other decision, so there's
+    /// Puts it away. What the owner had written can be taken back for a while.
+    public func dropDraft(_ now: Draft? = nil) {
+        if let now, draft != nil, !now.isEmpty || (now.kind != .answer && !now.to.isEmpty) {
+            var kept = now
+            kept.step = .ready
+            dropped = kept
+            forgetting?.cancel()
+            forgetting = later(120) { $0.dropped = nil }
+        }
+        clearDraft()
+        bringNext()
+    }
+
+    /// Why it can't be sent as it is, or nil.
+    public enum Lacking: Equatable, Sendable { case people, address(String), subject, words }
+    public static func lacking(_ draft: Draft) -> Lacking? {
+        if let bad = (draft.to + draft.cc).first(where: { !Address.good($0) }) { return .address(bad) }
+        if draft.to.isEmpty { return .people }
+        if draft.kind == .new && draft.subject.trimmingCharacters(in: .whitespaces).isEmpty { return .subject }
+        return draft.isEmpty && draft.kind != .forward ? .words : nil
+    }
+
+    /// Sends the letter as it's shown. It waits like any other decision, so there's
     /// time to take it back.
-    public func sendDraft(_ text: String) {
-        guard var draft, draft.step == .ready, !draft.to.isEmpty,
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        draft.text = text
-        hold(.send, [draft.mark], draft: draft)
+    public func sendDraft(_ now: Draft) {
+        guard let draft, draft.step == .ready, now.command == draft.command, Self.lacking(now) == nil else { return }
+        clearDraft()
+        hold(.send, [now.mark], draft: now)
         closeLetter()
     }
 

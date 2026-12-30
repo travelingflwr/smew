@@ -1,19 +1,15 @@
 import SmewCore
 import SwiftUI
 
-/// The mail behind a row, over the list. An answer is written under the mail it
-/// answers, says who gets it, and is only sent from here.
+/// The mail behind a row, over the list, with what came with it.
 struct LetterView: View {
     let letter: Letter
     let desk: Desk
     @SwiftUI.State private var pointed = ""
-    @SwiftUI.State private var words = ""
     @SwiftUI.State private var position = ScrollPosition(edge: .top)
     @SwiftUI.State private var seen = CGRect.zero
     @SwiftUI.State private var most: CGFloat = 0
-    @FocusState private var focus: Field?
     @Environment(\.roomy) private var roomy
-    private enum Field { case reply, words }
 
     private var store: Store { desk.store }
     private var type: Type { desk.type }
@@ -30,7 +26,7 @@ struct LetterView: View {
             if !detail.isEmpty { Text(detail).font(type.italic).foregroundStyle(Plumage.soft) }
             Plumage.line.frame(height: 1)
             mail
-            if let draft = store.draft { composer(draft) } else { actions }
+            if let draft = store.draft { Composer(draft: draft, desk: desk) } else { actions }
         }
         .padding((size * 1.4).rounded())
         .frame(maxWidth: size * 56, maxHeight: size * 60)
@@ -40,17 +36,6 @@ struct LetterView: View {
         .clipShape(.rect(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Plumage.line))
         .padding(roomy ? 6 : (size * 2).rounded())
-        .onChange(of: store.draft, initial: true) { _, draft in
-            if draft?.step == .ready {
-                desk.reply = draft?.text ?? ""
-                focus = .reply
-            } else if draft?.step == .ask {
-                words = ""
-                focus = .words
-            } else if draft == nil {
-                focus = nil
-            }
-        }
     }
 
     private var mail: some View {
@@ -69,6 +54,7 @@ struct LetterView: View {
                                 Text(part.text).textSelection(.enabled).lineSpacing(size * 0.2)
                             }
                         }
+                        ForEach(mail.files) { FileView(file: $0, type: type) }
                     }
                 }
             }
@@ -83,42 +69,13 @@ struct LetterView: View {
         .environment(\.openURL, OpenURLAction { ["https", "http"].contains($0.scheme) ? .systemAction : .discarded })
     }
 
-    private func composer(_ draft: Draft) -> some View {
-        VStack(alignment: .leading, spacing: (size * 0.5).rounded()) {
-            Plumage.magenta.frame(height: 1)
-            switch draft.step {
-            case .ready:
-                Text("To \(draft.to.joined(separator: ", "))" + (draft.cc.isEmpty ? "" : ", copy to \(draft.cc.joined(separator: ", "))"))
-                    .foregroundStyle(Plumage.magenta)
-                    .fixedSize(horizontal: false, vertical: true)
-                TextEditor(text: Binding { desk.reply } set: { desk.reply = $0 })
-                    .scrollContentBackground(.hidden)
-                    .focused($focus, equals: .reply)
-                    .padding((size * 0.5).rounded())
-                    .background(Plumage.raised, in: .rect(cornerRadius: 4))
-                    .frame(minHeight: size * 6, maxHeight: size * 14)
-            case .writing: Text("Claude is writing it: “\(draft.words)”").font(type.italic).foregroundStyle(Plumage.soft)
-            case .trouble: Text("Claude couldn't write it. Try again in a moment.").font(type.italic).foregroundStyle(Plumage.soft)
-            case .ask: EmptyView()
-            }
-            HStack(spacing: 0) {
-                Line(hint: draft.step == .ready ? "Or say it differently…" : "What do you want to say, in a few words?", text: $words, type: type) {
-                    if !words.trimmingCharacters(in: .whitespaces).isEmpty { store.answer(row.id, words); words = "" }
-                }
-                .focused($focus, equals: .words)
-                .disabled(draft.step == .writing)
-                if draft.step == .ready { WordButton(word: "send", tone: Plumage.magenta, bold: true, type: type) { store.sendDraft(desk.reply) } }
-                WordButton(word: "never mind", type: type) { store.dropDraft() }
-            }
-        }
-    }
-
     private var actions: some View {
         HStack(spacing: 0) {
             // Whose address it really is, before it's trusted.
             Text(pointed).font(type.font(0.9)).foregroundStyle(Plumage.dim).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
-            if !row.answerTo.isEmpty && row.kind == .thing { WordButton(word: "answer", type: type) { store.answer(row.id) } }
+            if store.canAnswer { WordButton(word: "answer", type: type) { store.answer(row.id) } }
+            if store.canForward { WordButton(word: "forward", type: type) { store.forward() } }
             if row.canClear { WordButton(word: Words.seen(row), type: type) { desk.act(.seen, on: row.id) } }
             if row.canClear && row.canDelete { WordButton(word: Words.delete(row), tone: Plumage.red, type: type) { desk.act(.delete, on: row.id) } }
             WordButton(word: "close", type: type) { store.closeLetter() }

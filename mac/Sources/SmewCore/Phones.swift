@@ -209,7 +209,7 @@ public actor OneSorter: Helper {
         if asked.words.isEmpty { return Told(n: asked.n, kind: .said) } // are you there?
         guard let limit = Self.limit(asked.words), asked.input.count < 1 << 20 else { return Told(n: asked.n, kind: .failed) }
         let reply = await helper.ask(asked.words, input: asked.input, timeout: limit)
-        if ["seen", "delete", "send", "rule", "forget"].contains(asked.words[0]) { acted(); tell() }
+        if ["seen", "delete", "send", "reply", "forward", "compose", "rule", "forget"].contains(asked.words[0]) { acted(); tell() }
         return switch reply {
         case .said(let data): Told(n: asked.n, kind: .said, data: data)
         case .failed, .away: Told(n: asked.n, kind: .failed)
@@ -229,7 +229,13 @@ public actor OneSorter: Helper {
         case "around", "rules", "costs": return rest.isEmpty ? 10 : nil
         case "sort": return rest.isEmpty ? 180 : nil
         case "rule": return rest.isEmpty ? 150 : nil
-        case "read": return number ? 30 : nil
+        case "read", "envelope", "files": return number ? 30 : nil
+        case "people": return rest.isEmpty ? 60 : nil
+        case "write": return rest.isEmpty ? 150 : nil
+        case "compose": return rest.isEmpty ? 60 : nil
+        // The helper only takes HEY's own names for a file, so none of these is a path.
+        case "file": return rest.count == 1 && !rest.first!.hasPrefix("-") ? 60 : nil
+        case "reply", "forward": return rest.count == 1 && !rest.first!.hasPrefix("-") ? 60 : nil
         case "draft", "forget": return number ? 150 : nil
         case "send": return rest.count == 1 ? 60 : nil
         case "seen", "delete": return rest.isEmpty || rest.count > 2000 ? nil : 60

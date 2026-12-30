@@ -53,7 +53,13 @@ public final class Desk {
     var picked: String?
     public var hovered: String?
     var sheet: Sheet?
-    var reply = ""
+    /// The letter being written, as it is on the page now.
+    public var written: Draft?
+    /// Its To and Cc lines, which are only people once they're split.
+    public var to = ""
+    var cc = ""
+    /// Whether it was tried to send it as it is, so that what it lacks is said.
+    var tried = false
     var costsShown = false
     private(set) var swipe: Swipe?
     /// How far the open mail should scroll, and a number so that the same twice counts.
@@ -99,6 +105,43 @@ public final class Desk {
         }
     }
 
+    // -------------------------------------------------------------- writing
+
+    /// What the store has is put on the page: Claude's words, or a letter that's back.
+    func take(_ draft: Draft?) {
+        written = draft
+        to = draft?.to.joined(separator: ", ") ?? ""
+        cc = draft?.cc.joined(separator: ", ") ?? ""
+        tried = false
+    }
+    /// The letter as it's shown, with whoever is in its lines.
+    var letter: Draft? {
+        guard var now = written else { return nil }
+        (now.to, now.cc) = (Address.split(to), Address.split(cc))
+        return now
+    }
+    func send() {
+        guard let letter, store.draft?.step == .ready else { return }
+        if Store.lacking(letter) != nil { tried = true } else { store.sendDraft(letter) }
+    }
+    func drop() { store.dropDraft(store.draft?.step == .ready ? letter : nil) }
+
+    /// Who could be meant by what is being typed at the end of a line.
+    func suggest(_ line: String) -> [Person] {
+        let last = line.split(separator: ",", omittingEmptySubsequences: false).last.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
+        if last.isEmpty || last.hasSuffix(">") { return [] }
+        let there = Set(Address.split(line).dropLast().map { $0.lowercased() })
+        return Array(store.people.lazy.filter { one in
+            one.email.lowercased() != last && !there.contains(one.full.lowercased())
+                && (one.email.lowercased().hasPrefix(last) || one.name.lowercased().hasPrefix(last)
+                    || one.name.lowercased().split(separator: " ").contains { $0.hasPrefix(last) })
+        }.prefix(4))
+    }
+    static func complete(_ line: String, with person: Person) -> String {
+        let before = line.lastIndex(of: ",").map { String(line[...$0]) + " " } ?? ""
+        return before + person.full + ", "
+    }
+
     // -------------------------------------------------------------- swiping
 
     /// Where a swipe can stop, nearest first. To the left things leave; to the right
@@ -116,7 +159,7 @@ public final class Desk {
                 stops.append(Stop(act: reading ? .close : .open, word: reading || (row.kind == .fold && row.open) ? "close" : "open"))
                 stops += row.answers.map { Stop(act: .answer($0), word: $0) }
                 if !row.chase.isEmpty { stops.append(Stop(act: .answer("nudge"), word: "nudge \(row.chase)")) }
-                if reading && !row.answerTo.isEmpty { stops.append(Stop(act: .answer(""), word: "answer")) }
+                if reading && store.canAnswer { stops.append(Stop(act: .answer(""), word: "answer")) }
                 // Narrow, it's in the menu that a long press opens.
                 if !row.why.isEmpty && !narrow { stops.append(Stop(act: .why, word: "why")) }
             }
@@ -214,14 +257,14 @@ public final class Desk {
     public func key(_ key: String, command: Bool = false, typing: Bool = false) -> Bool {
         if command {
             switch key {
-            case "return" where store.draft?.step == .ready: store.sendDraft(reply)
+            case "return" where store.draft != nil: send()
             case "z" where !typing: store.undo()
             default: return false
             }
             return true
         }
         if key == "escape" { back(); return true }
-        if typing { return false }
+        if typing || store.draft?.kind == .new { return false }
         if sheet != nil {
             if key == "?" || key == "q" { sheet = nil }
             return true
@@ -236,6 +279,7 @@ public final class Desk {
         case "s": if let picked { act(.seen, on: picked) }
         case "d": if let picked { act(.delete, on: picked) }
         case "l": store.letGo()
+        case "n": store.compose()
         case "u": store.undo()
         case "a": store.place = store.place == .all ? .list : .all
         case "r": store.refresh()
@@ -252,6 +296,8 @@ public final class Desk {
         let id = letter.row.id
         switch key {
         case "a": store.answer(id)
+        case "f": store.forward()
+        case "u": store.undo()
         case "1", "2", "3": answer(id, Int(key)! - 1)
         case "w": act(.why, on: id)
         case "s": act(.seen, on: id)
@@ -273,7 +319,7 @@ public final class Desk {
 
     /// One step back at a time, so what was written isn't lost with the mail.
     func back() {
-        if swipe != nil { swipeEnded(cancelled: true) } else if sheet != nil { sheet = nil } else if store.draft != nil { store.dropDraft() } else if store.letter != nil { store.closeLetter() } else {
+        if swipe != nil { swipeEnded(cancelled: true) } else if sheet != nil { sheet = nil } else if store.draft != nil { drop() } else if store.letter != nil { store.closeLetter() } else {
             picked = nil
             store.place = .list
         }

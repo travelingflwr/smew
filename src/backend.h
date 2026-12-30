@@ -39,6 +39,9 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantMap letter READ letter NOTIFY letterChanged)
     Q_PROPERTY(QVariantMap costs READ costs NOTIFY costsChanged)
     Q_PROPERTY(QVariantMap draft READ draft NOTIFY draftChanged)
+    // Half written and put away: it can be taken back for a while.
+    Q_PROPERTY(bool dropped READ dropped NOTIFY heldChanged)
+    Q_PROPERTY(QStringList senders READ senders NOTIFY peopleChanged)
     Q_PROPERTY(QStringList rules READ rules NOTIFY rulesChanged)
     Q_PROPERTY(QStringList watching READ watching NOTIFY countsChanged)
     Q_PROPERTY(double checked READ checked NOTIFY statusChanged)
@@ -58,6 +61,7 @@ public:
     bool loaded() const { return m_loaded; }
     bool sorting() const { return m_sorting; }
     // "": all is well. "helper": it can't be started. "hey": no mail from HEY.
+    // "away": the Mac that reads the mail can't be reached.
     // "claude": it couldn't sort. "undone": what was decided wasn't done.
     // "news": some of it got new mail, so it was left alone. "unsent": HEY didn't
     // say that an answer was sent. "rules": a rule wasn't kept.
@@ -66,8 +70,11 @@ public:
     QVariantMap held() const;
     QVariantMap letter() const { return m_letter; }
     QVariantMap costs() const { return m_costs; }
-    // The answer being written: "state" is ask, writing, ready or trouble.
+    // What is being written: "state" is ask, writing, ready or trouble, and "kind" is
+    // answer, forward or new.
     QVariantMap draft() const { return m_draft; }
+    bool dropped() const { return !m_dropped.isEmpty(); }
+    QStringList senders() const { return m_senders; } // the owner's own addresses
     QStringList rules() const { return m_rules; }
     QStringList watching() const { return m_watching; } // what's under way, by title
     double checked() const { return m_checked; }        // when HEY last answered
@@ -87,8 +94,24 @@ public:
     // Has Claude write an answer from a few words, beside the mail it answers.
     // Without words it only asks for them. Nothing is sent before sendDraft().
     Q_INVOKABLE void answer(const QString &id, const QString &words = {});
-    Q_INVOKABLE void sendDraft(const QString &text);
-    Q_INVOKABLE void dropDraft();
+    // The same, for the owner to write: HEY only says who it goes to.
+    Q_INVOKABLE void answerByHand();
+    Q_INVOKABLE void forward();
+    Q_INVOKABLE void compose();
+    // Has Claude write a new letter from a few words. What was filled in stays.
+    Q_INVOKABLE void write(const QString &words, const QVariantMap &now);
+    // `now` has what was changed on the page: text, to, cc, subject, from.
+    Q_INVOKABLE void sendDraft(const QVariantMap &now);
+    void sendDraft(const QString &text) { sendDraft(QVariantMap{{"text", text}}); }
+    // With `now`, what was written can be taken back with undo().
+    Q_INVOKABLE void dropDraft(const QVariantMap &now = {});
+    // Why it can't be sent: "people", "address", "subject", "words", or nothing.
+    Q_INVOKABLE QString lacking(const QVariantMap &now) const;
+    // Who could be meant by what is typed at the end of a To line, and the line with one.
+    Q_INVOKABLE QStringList suggest(const QString &line) const;
+    Q_INVOKABLE QString complete(const QString &line, const QString &person) const;
+    Q_INVOKABLE static QStringList split(const QString &line);
+    static bool address(const QString &text);
     // A rule in the owner's words, after which all mail is sorted again.
     Q_INVOKABLE void teach(const QString &rule, const QString &about = {});
     Q_INVOKABLE void forget(int rule);
@@ -109,6 +132,7 @@ signals:
     void costsChanged();
     void draftChanged();
     void rulesChanged();
+    void peopleChanged();
     void wantsUrl(const QString &url); // a thing that is somewhere on the web
 
 private:
@@ -127,6 +151,12 @@ private:
     void watch();
     void follow();
     void showLetter();
+    void readFiles(int i, int number);
+    void readFile(int i, int n, int number);
+    void openRow(const QVariantMap &row);
+    QVariantMap begin(const QString &kind) const;
+    void fetchPeople();
+    void clearDraft();
     void bringBack();
     void lookAround();
     void takeRules(bool ok, const QJsonObject &answer);
@@ -139,6 +169,10 @@ private:
     QJsonArray m_items, m_all;
     QHash<QString, QJsonArray> m_others; // things that aren't mail, by where they're from
     QElapsedTimer m_githubAsked;
+    QVariantMap m_dropped;
+    QTimer m_forget;
+    QStringList m_people, m_senders;
+    bool m_askedPeople = false, m_away = false;
     QVariantMap m_draft, m_sent; // the second waits to be sent, and can come back
     QStringList m_rules, m_watching;
     double m_checked = 0;
@@ -159,6 +193,8 @@ private:
         QString topic, title, trouble;
         QVariantList parts;
         bool here = false;
+        QString newest = {}; // when its newest message came, as it's shown
+        QVariantList files = {};
     };
     QList<Mail> m_mails;
     int m_letterNumber = 0;

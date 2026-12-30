@@ -54,6 +54,39 @@ import XCTest
         keep("why")
     }
 
+    func testWriting() {
+        text("Captain Marzipan wants").tap()
+        XCTAssert(app.buttons["forward"].waitForExistence(timeout: 5))
+        XCTAssert(text("crew photo.png").waitForExistence(timeout: 5))
+        keep("picture")
+        app.buttons["forward"].tap()
+        app.textFields["To"].typeText("quack")
+        let quack = app.buttons["Sir Quacksalot <quack@example.com>"]
+        XCTAssert(quack.waitForExistence(timeout: 3))
+        keep("forward")
+        quack.tap()
+        app.buttons["forward"].tap()
+        XCTAssert(text("Forwarding to Sir Quacksalot").waitForExistence(timeout: 3))
+        app.buttons["undo"].tap()
+        XCTAssert(app.buttons["never mind"].waitForExistence(timeout: 3))
+        app.buttons["never mind"].tap()
+        app.buttons["close"].tap()
+
+        if pad { app.typeKey("n", modifierFlags: []) } else { app.buttons["write"].tap() }
+        XCTAssert(app.textFields["Subject"].waitForExistence(timeout: 3))
+        app.buttons["send"].tap()
+        XCTAssert(text("Who is it to?").waitForExistence(timeout: 3))
+        app.textFields["To"].tap()
+        app.textFields["To"].typeText("kim\n") // Enter takes the first of those shown
+        app.textFields["Subject"].tap()
+        app.textFields["Subject"].typeText("The pond")
+        keep("new")
+        app.buttons["never mind"].tap()
+        XCTAssert(app.buttons["bring it back"].waitForExistence(timeout: 3))
+        app.buttons["bring it back"].tap()
+        XCTAssertEqual(app.textFields["Subject"].value as? String, "The pond")
+    }
+
     func testKeys() throws {
         try XCTSkipUnless(pad, "an iPhone has no keyboard")
         func key(_ key: String, _ held: XCUIElement.KeyModifierFlags = []) { app.typeKey(key, modifierFlags: held) }

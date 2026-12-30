@@ -12,11 +12,40 @@ ApplicationWindow {
     required property var look
     readonly property var letter: backend.letter
     readonly property int size: look.textSize
-    readonly property bool shown: letter.id !== undefined
+    readonly property bool making: draft.kind === "new"
+    readonly property bool shown: letter.id !== undefined || making
     readonly property var draft: backend.draft
     readonly property bool composing: draft.state !== undefined
-    readonly property bool canAnswer: (letter.answerTo || "") !== "" && letter.kind === "thing"
+    readonly property bool canAnswer: letter.canAnswer === true
+    readonly property bool ready: draft.state === "ready"
+    // Its lines can be typed in when it isn't known yet who gets it.
+    property bool changing: false
+    readonly property bool open: draft.kind !== "answer" || changing
     property string hovered: ""
+    // Why it can't be sent as it is, once that was tried.
+    property string lacking: ""
+
+    // The letter as it's shown.
+    function now() {
+        return { text: reply.text, subject: subject.text, to: backend.split(to.text), cc: backend.split(cc.text), from: root.draft.from || backend.senders[0] || "" }
+    }
+    function send() {
+        lacking = backend.lacking(now())
+        if (!lacking) backend.sendDraft(now())
+    }
+    function drop() { if (ready) backend.dropDraft(now()); else backend.dropDraft() }
+    // What is new is put on the page, and not at every key.
+    function take() {
+        lacking = ""
+        if (draft.state === undefined) { changing = false; return }
+        if (ready || making) {
+            to.text = draft.to.join(", "); cc.text = draft.cc.join(", "); subject.text = draft.subject; reply.text = draft.text
+        }
+        if (draft.state === "ask") { words.clear(); words.forceActiveFocus() }
+        else if (ready && draft.kind !== "answer" && !draft.to.length) to.forceActiveFocus()
+        else if (ready) reply.forceActiveFocus()
+    }
+    Connections { target: backend; function onDraftChanged() { root.take() } }
 
     objectName: "letter"
     width: Math.max(480, Math.round(size * 48))
@@ -25,7 +54,7 @@ ApplicationWindow {
     visible: false
     minimumWidth: 360
     minimumHeight: 300
-    title: shown ? look.titleOf(letter) : ""
+    title: making ? qsTr("New email") : shown ? look.titleOf(letter) : ""
     color: theme.background
     Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
@@ -36,12 +65,14 @@ ApplicationWindow {
         if (shown) { show(); raise(); requestActivate() } else { close() }
     }
     onLetterChanged: hovered = ""
-    onClosing: if (shown) backend.closeLetter()
+    onClosing: if (making) drop(); else if (shown) backend.closeLetter()
 
     // Escape goes back one step, so what was written isn't lost with the window.
-    Shortcut { sequence: "Escape"; onActivated: root.composing ? backend.dropDraft() : backend.closeLetter() }
+    Shortcut { sequence: "Escape"; onActivated: root.composing ? root.drop() : backend.closeLetter() }
     Shortcut { sequence: "A"; enabled: !root.composing && root.canAnswer; onActivated: backend.answer(root.letter.id) }
-    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: root.draft.state === "ready"; onActivated: backend.sendDraft(reply.text) }
+    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: root.ready; onActivated: root.send() }
+    Shortcut { sequence: "F"; enabled: !root.composing && root.letter.canForward === true; onActivated: backend.forward() }
+    Shortcut { sequence: "U"; enabled: !root.composing && root.visible; onActivated: backend.undo() }
     Shortcut { sequence: "Q"; enabled: !root.composing; onActivated: backend.closeLetter() }
     Shortcut { sequence: "S"; enabled: !root.composing && root.letter.canClear === true; onActivated: backend.decide("seen", root.letter.id) }
     Shortcut { sequence: "D"; enabled: !root.composing && root.letter.canClear === true; onActivated: backend.decide("delete", root.letter.id) }
@@ -66,7 +97,7 @@ ApplicationWindow {
             spacing: Math.round(root.size * 0.6)
             Label {
                 Layout.alignment: Qt.AlignTop
-                visible: root.shown && root.letter.kind === "thing"
+                visible: root.letter.kind === "thing"
                 text: root.look.iconOf(root.letter.state)
                 color: root.look.toneOf(root.letter.state)
                 font.family: defaultFamily
@@ -87,7 +118,7 @@ ApplicationWindow {
         Label {
             Layout.fillWidth: true
             visible: text !== ""
-            text: root.shown ? root.look.detailOf(root.letter) || "" : ""
+            text: root.letter.id !== undefined ? root.look.detailOf(root.letter) || "" : ""
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: root.look.soft
@@ -99,6 +130,7 @@ ApplicationWindow {
         Flickable {
             id: page
             objectName: "page"
+            visible: !root.making
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: width
@@ -174,6 +206,38 @@ ApplicationWindow {
                                 }
                             }
                         }
+                        // What came with it: a picture as itself, the rest by its name.
+                        Repeater {
+                            model: mail.modelData.files
+                            delegate: Column {
+                                id: file
+                                required property var modelData
+                                width: mails.width
+                                spacing: Math.round(root.size * 0.4)
+                                Image {
+                                    id: picture
+                                    objectName: "picture"
+                                    visible: status === Image.Ready
+                                    source: file.modelData.source
+                                    asynchronous: true
+                                    fillMode: Image.PreserveAspectFit
+                                    horizontalAlignment: Image.AlignLeft
+                                    // Never larger than it's shown: a small file can hold a huge picture.
+                                    sourceSize.width: 1600
+                                    readonly property real shrink: Math.min(1, file.width / Math.max(1, implicitWidth), root.size * 32 / Math.max(1, implicitHeight))
+                                    width: implicitWidth * shrink
+                                    height: implicitHeight * shrink
+                                }
+                                Label {
+                                    width: parent.width
+                                    text: (picture.visible ? "" : "▤ ") + qsTr("%1 · %2").arg(file.modelData.name).arg(Qt.locale().formattedDataSize(file.modelData.size))
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideMiddle
+                                    color: root.look.dim
+                                    font.pixelSize: Math.round(root.size * 0.9)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -184,14 +248,57 @@ ApplicationWindow {
         ColumnLayout {
             objectName: "composer"
             Layout.fillWidth: true
+            Layout.fillHeight: root.making
             visible: root.composing
             spacing: Math.round(root.size * 0.5)
 
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: root.look.toneOf("needs") }
+            Rectangle { Layout.fillWidth: true; visible: !root.making; implicitHeight: 1; color: root.look.toneOf("needs") }
+            People {
+                id: to
+                objectName: "to"
+                look: root.look
+                name: qsTr("To")
+                visible: root.open && (root.ready || root.making)
+                onDone: root.making && !subject.text ? subject.forceActiveFocus() : reply.forceActiveFocus()
+            }
+            People {
+                id: cc
+                objectName: "cc"
+                look: root.look
+                name: qsTr("Copy")
+                visible: root.open && (root.ready || root.making) && (root.changing || text !== "")
+                onDone: reply.forceActiveFocus()
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                visible: root.making
+                spacing: 0
+                Label { Layout.preferredWidth: Math.round(root.size * 5.6); text: qsTr("Subject"); color: root.look.dim; font.pixelSize: root.size }
+                Line { id: subject; objectName: "subject"; look: root.look; Layout.fillWidth: true; onAccepted: reply.forceActiveFocus() }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                visible: (root.ready || root.making) && !root.changing
+                Label {
+                    Layout.fillWidth: true
+                    text: root.draft.kind === "forward" ? qsTr("Passes on “%1”, with what is attached.").arg(root.draft.subject) : root.making && backend.senders.length > 1 ? qsTr("From %1").arg(root.draft.from || backend.senders[0]) : ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: root.look.dim
+                    font.pixelSize: root.size
+                }
+                WordButton {
+                    objectName: "change"
+                    text: root.draft.kind === "answer" ? qsTr("change who gets it") : qsTr("copy to…")
+                    tone: root.look.dim
+                    font.pixelSize: root.size
+                    onClicked: { root.changing = true; if (root.draft.kind !== "answer") cc.forceActiveFocus() }
+                }
+            }
             Label {
                 objectName: "recipients"
                 Layout.fillWidth: true
-                visible: root.draft.state === "ready"
+                visible: root.ready && !root.open
                 text: root.draft.state !== "ready" ? "" : (root.draft.cc.length ? qsTr("To %1, copy to %2").arg(root.draft.to.join(", ")).arg(root.draft.cc.join(", ")) : qsTr("To %1").arg(root.draft.to.join(", ")))
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
@@ -201,7 +308,8 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true
                 visible: root.draft.state === "writing" || root.draft.state === "trouble"
-                text: root.draft.state === "writing" ? qsTr("Claude is writing it: “%1”").arg(root.draft.words) : qsTr("Claude couldn't write it. Try again in a moment.")
+                text: root.draft.byHand ? (root.draft.state === "writing" ? qsTr("Asking HEY who it goes to…") : qsTr("HEY didn't say who it goes to. Try again in a moment."))
+                    : root.draft.state === "writing" ? qsTr("Claude is writing it: “%1”").arg(root.draft.words) : qsTr("Claude couldn't write it. Try again in a moment.")
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: root.look.soft
@@ -210,8 +318,10 @@ ApplicationWindow {
             }
             ScrollView {
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(reply.implicitHeight, Math.round(root.height * 0.35))
-                visible: root.draft.state === "ready"
+                Layout.fillHeight: root.making
+                Layout.preferredHeight: Math.max(root.size * 5, Math.min(reply.implicitHeight, Math.round(root.height * 0.35)))
+                visible: root.ready || root.making
+                enabled: root.ready
                 Basic.TextArea {
                     id: reply
                     objectName: "reply"
@@ -225,15 +335,17 @@ ApplicationWindow {
                     font.pixelSize: root.size
                     padding: Math.round(root.size * 0.7)
                     background: Rectangle { color: root.look.raised; radius: Math.min(4, theme.radius) }
-                    // A new draft, not every keystroke, sets the text.
-                    Connections {
-                        target: backend
-                        function onDraftChanged() {
-                            if (backend.draft.state === "ready") { reply.text = backend.draft.text; reply.forceActiveFocus() }
-                            else if (backend.draft.state === "ask") { words.clear(); words.forceActiveFocus() }
-                        }
-                    }
                 }
+            }
+            Label {
+                objectName: "lacking"
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: root.lacking === "people" ? qsTr("Who is it to?") : root.lacking === "address" ? qsTr("One of those isn't an address.")
+                    : root.lacking === "subject" ? qsTr("It needs a subject.") : root.lacking === "words" ? qsTr("There's nothing in it yet.")
+                    : root.draft.failed ? qsTr("Claude couldn't write it. What was here still is.") : ""
+                color: root.look.toneOf("trouble")
+                font.pixelSize: root.size
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -244,23 +356,36 @@ ApplicationWindow {
                     objectName: "words"
                     Layout.fillWidth: true
                     enabled: root.draft.state !== "writing"
-                    placeholderText: root.draft.state === "ready" ? qsTr("Or say it differently…") : qsTr("What do you want to say, in a few words?")
-                    onAccepted: if (text.trim() !== "") { backend.answer(root.letter.id, text); clear() }
+                    // Claude writes when asked, and never over what the owner wrote.
+                    visible: root.draft.kind === "answer" ? !root.draft.byHand : root.making && (reply.text === "" || reply.text === root.draft.text)
+                    placeholderText: root.making && !root.draft.text ? qsTr("Or tell Claude what to say, in a few words") : root.draft.state === "ready" ? qsTr("Or say it differently…") : qsTr("What do you want to say, in a few words?")
+                    onAccepted: if (text.trim() !== "") {
+                        if (root.making) backend.write(text, root.now()); else backend.answer(root.letter.id, text)
+                        clear()
+                    }
+                }
+                Item { Layout.fillWidth: true; visible: !words.visible }
+                WordButton {
+                    objectName: "byHand"
+                    visible: root.draft.state === "ask"
+                    text: qsTr("write it myself")
+                    font.pixelSize: root.size
+                    onClicked: backend.answerByHand()
                 }
                 WordButton {
                     objectName: "send"
-                    visible: root.draft.state === "ready"
-                    text: qsTr("send")
+                    visible: root.ready
+                    text: root.draft.kind === "forward" ? qsTr("forward") : qsTr("send")
                     tone: root.look.toneOf("needs")
                     font.bold: true
                     font.pixelSize: root.size
-                    onClicked: backend.sendDraft(reply.text)
+                    onClicked: root.send()
                 }
                 WordButton {
                     objectName: "drop"
                     text: qsTr("never mind")
                     font.pixelSize: root.size
-                    onClicked: backend.dropDraft()
+                    onClicked: root.drop()
                 }
             }
         }
@@ -286,6 +411,13 @@ ApplicationWindow {
                 onClicked: backend.answer(root.letter.id)
             }
             WordButton {
+                objectName: "forward"
+                visible: root.letter.canForward === true
+                text: qsTr("forward")
+                font.pixelSize: root.size
+                onClicked: backend.forward()
+            }
+            WordButton {
                 visible: root.letter.canClear === true
                 text: qsTr("seen")
                 font.pixelSize: root.size
@@ -293,7 +425,7 @@ ApplicationWindow {
             }
             WordButton {
                 visible: root.letter.canClear === true
-                text: root.shown ? root.look.deleteWords(root.letter) : ""
+                text: root.letter.id !== undefined ? root.look.deleteWords(root.letter) : ""
                 tone: root.look.toneOf("trouble")
                 font.pixelSize: root.size
                 onClicked: backend.decide("delete", root.letter.id)

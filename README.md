@@ -26,6 +26,12 @@ Claude Code agents that [agentpad](https://github.com/travelingflwr/agentpad) fo
 Any program can add one: see `docs/things.md`. When nothing needs you, it says that,
 and what it's keeping an eye on.
 
+Open any mail to answer it, in Claude's words or your own, or to pass it on. `N` starts a
+new one: names complete as you type, and Claude can write that too, from a few words.
+What you put away half written can be brought back. Pictures that come with a mail are
+shown; those it only points to on the web aren't fetched, since that tells the sender
+you read it.
+
 Point at a row to see what you can do with it: open, seen, delete. Seen mail leaves
 the list, stays in All Mail, and comes back when there's news. Delete is HEY's
 Trash. Both can be undone for 8 seconds.
@@ -38,7 +44,10 @@ Trash. Both can be undone for 8 seconds.
 | W | Why it's here, and your rules |
 | S / D | Seen / delete |
 | U | Undo |
-| A | All Mail, and back |
+| A | All Mail, and back; in a mail, answer it |
+| N | New email |
+| F | In a mail: pass it on |
+| Ctrl Enter | Send it |
 | R | Check for mail |
 | M / F / ? | Menu / font and size / keys |
 | Ctrl + − | Bigger or smaller text (Ctrl 0 puts it back) |
@@ -53,6 +62,9 @@ Trash. Both can be undone for 8 seconds.
 - `omarchy/`: the icon in Omarchy's bar, which runs `smew --watch`.
 - `rex/`: the same list as a pane in Rex (1.1 or later), and `rex/smew-terminal`
   for any terminal. See `docs/blocks.md`.
+- `mac/`, `ios/`: Smew for Mac, iPhone and iPad. See `docs/native.md`.
+- `link/`: `smew-link`, for a computer that gets its page from your Mac: it answers like
+  `smewmail` and has the Mac do the work. Then mail is read, sorted and paid for once.
 - `helper/`: `smewmail`, in Blood, which all of them use. It runs `hey` for mail and
   `claude` for the sorting, both with your own sign-in. New Imbox mail is sent to
   Claude to be sorted, and a thread again when you ask for an answer to it. What Claude said is kept in `~/.local/state/smew`.
@@ -61,8 +73,7 @@ Trash. Both can be undone for 8 seconds.
 
 [HEY](https://hey.com) with its `hey` command signed in, [Claude Code](https://claude.com/claude-code)
 signed in, [Omarchy](https://omarchy.org) (or Rex for the pane), and
-[Blood](https://github.com/anomalyco/blood) to build the helper. This is early: it
-answers mail, but can't start a new one yet.
+[Blood](https://github.com/anomalyco/blood) to build the helper. This is early.
 
 ## Build
 
@@ -72,6 +83,10 @@ answers mail, but can't start a new one yet.
     cmake --install build --prefix ~/.local
     cp -r omarchy/. ~/.config/omarchy/plugins/travelingflwr.smew/
     omarchy bar put travelingflwr.smew --section right
+
+With Smew on a Mac, a second computer needs neither HEY, Claude nor Blood. On the Mac:
+☰, Your other devices, add one, copy a command for it. Paste that in a terminal here, and
+start Smew again. `~/.local/lib/smew/smew-link forget` undoes it. Both need Tailscale.
 
 The tests use made-up mail (`rex/test/fake_helper`), never HEY. To see the app with
 it: `SMEW_HELPER=$PWD/rex/test/fake_helper build/smew`.

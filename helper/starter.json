@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["text","subject"],"properties":{"text":{"type":"string"},"subject":{"type":"string"}}}

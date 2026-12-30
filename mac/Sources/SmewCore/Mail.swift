@@ -84,6 +84,37 @@ struct ThreadText: Decodable {
     var parts: [Part]
 }
 struct Written: Decodable { var text, subject, from: String; var to, cc: [String] }
+struct FileList: Decodable {
+    struct File: Decodable { var id, name, kind: String; var size: Int }
+    var files: [File]
+}
+struct FileData: Decodable { var data: Data }
+struct Known: Decodable { var people: [Person]; var from: [String] }
+
+/// Somebody the owner knows.
+public struct Person: Codable, Equatable, Sendable {
+    public var name, email: String
+    /// As it's written in a To line. A comma would make two people of one.
+    public var full: String {
+        let name = name.filter { !",<>\"".contains($0) && !$0.isNewline }.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty || name == email ? email : "\(name) <\(email)>"
+    }
+}
+
+/// The people in a To line, and whether each could get mail.
+public enum Address {
+    public static func split(_ text: String) -> [String] {
+        text.split(whereSeparator: { ",;\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+    /// The same as the helper's `address` and `plain_address`, which have the last word.
+    public static func good(_ text: String) -> Bool {
+        var plain = Substring(text)
+        if let open = text.lastIndex(of: "<"), text.hasSuffix(">") { plain = text[text.index(after: open)...].dropLast() }
+        let halves = plain.split(separator: "@", omittingEmptySubsequences: false)
+        return halves.count == 2 && !halves[0].isEmpty && halves[1].contains(".") && !halves[1].hasPrefix(".") && !halves[1].hasSuffix(".")
+            && !plain.hasPrefix("-") && !plain.contains { $0.isWhitespace || ",;<>\"".contains($0) }
+    }
+}
 
 func date(_ text: String) -> Date? {
     (try? Date(text, strategy: .iso8601)) ?? (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))

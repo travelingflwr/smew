@@ -117,6 +117,11 @@ Backend::Backend(const QString &helper, const QStringList &watcher, const QStrin
                 m_following = change == "ready";
                 emit statusChanged();
             }
+            if (change == "around") { // an agent moved, on the Mac
+                if (!m_soonAround.isActive())
+                    m_soonAround.start();
+                continue;
+            }
             news = news || (!change.isEmpty() && change != "disconnected");
         }
         if (news)
@@ -132,6 +137,13 @@ Backend::Backend(const QString &helper, const QStringList &watcher, const QStrin
             m_retryWatch.start();
     });
     watch();
+
+    m_forget.setSingleShot(true);
+    m_forget.setInterval(120000);
+    connect(&m_forget, &QTimer::timeout, this, [this] {
+        m_dropped.clear();
+        emit heldChanged();
+    });
 
     connect(&m_files, &QFileSystemWatcher::fileChanged, &m_soon, qOverload<>(&QTimer::start));
     connect(&m_files, &QFileSystemWatcher::directoryChanged, this, [this](const QString &path) {
@@ -195,6 +207,7 @@ QProcess *Backend::ask(const QStringList &words, int timeout, const Answer &then
         m_sending.removeOne(process);
         process->deleteLater();
         m_missing = false;
+        m_away = code == 3 && status == QProcess::NormalExit; // smew-link says so
         then(status == QProcess::NormalExit && code == 0 && answer.isObject(), answer.object());
     });
     connect(process, &QProcess::errorOccurred, this, [this, process, then](QProcess::ProcessError error) {
@@ -207,7 +220,8 @@ QProcess *Backend::ask(const QStringList &words, int timeout, const Answer &then
     });
     process->setStandardErrorFile(QProcess::nullDevice());
     limit->start(timeout);
-    if (words.first() == "seen" || words.first() == "delete" || words.first() == "send")
+    if (words.first() == "seen" || words.first() == "delete" || words.first() == "send" || words.first() == "reply"
+        || words.first() == "forward" || words.first() == "compose")
         m_sending << process;
     process->start(m_helper, words);
     process->write(input);
@@ -233,7 +247,7 @@ void Backend::refresh() {
             if (ok)
                 m_all = answer["items"].toArray();
             else
-                setTrouble(m_missing ? "helper" : "hey");
+                setTrouble(m_missing ? "helper" : m_away ? "away" : "hey");
             rebuild();
         });
     }
@@ -242,10 +256,10 @@ void Backend::refresh() {
         if (ok) {
             take(answer);
             // What was said about a decision stays until the next one.
-            if (m_trouble == "hey" || m_trouble == "helper")
+            if (m_trouble == "hey" || m_trouble == "helper" || m_trouble == "away")
                 setTrouble("");
         } else {
-            setTrouble(m_missing ? "helper" : "hey");
+            setTrouble(m_missing ? "helper" : m_away ? "away" : "hey");
         }
         if (m_again) {
             m_again = false;
@@ -555,7 +569,8 @@ void Backend::setView(const QString &view) {
 QVariantMap Backend::held() const {
     if (m_heldMarks.isEmpty())
         return {};
-    return {{"verb", m_heldVerb}, {"count", m_heldMarks.size()}, {"to", m_heldVerb == "send" ? m_sent["to"].toStringList().join(", ") : QString()}};
+    return {{"verb", m_heldVerb}, {"count", m_heldMarks.size()}, {"to", m_heldVerb == "send" ? (m_sent["to"].toStringList() + m_sent["cc"].toStringList()).join(", ") : QString()},
+            {"kind", m_heldVerb == "send" ? m_sent["kind"].toString() : QString()}};
 }
 
 void Backend::decide(const QString &verb, const QString &id) {
@@ -579,6 +594,15 @@ void Backend::decide(const QString &verb, const QString &id) {
 }
 
 void Backend::undo() {
+    if (m_heldMarks.isEmpty()) {
+        if (m_dropped.isEmpty())
+            return;
+        m_sent = m_dropped;
+        m_dropped.clear();
+        emit heldChanged();
+        bringBack();
+        return;
+    }
     m_holdTimer.stop();
     for (const QString &mark : std::as_const(m_heldMarks))
         m_gone.remove(mark);
@@ -595,10 +619,13 @@ void Backend::bringBack() {
     m_sent.clear();
     if (draft.isEmpty())
         return;
-    open(draft["id"].toString());
-    if (m_letter.isEmpty())
-        return;
+    if (draft["kind"] == "new")
+        closeLetter();
+    else
+        openRow(draft["row"].toMap());
+    ++m_draftNumber;
     m_draft = draft;
+    m_draft["state"] = "ready";
     emit draftChanged();
 }
 
@@ -613,10 +640,12 @@ void Backend::send() {
     const bool letter = m_heldVerb == "send";
     if (letter)
         input = QJsonDocument(QJsonObject{{"text", m_sent["text"].toString()},
+                                          {"subject", m_sent["subject"].toString()},
+                                          {"from", m_sent["from"].toString()},
                                           {"to", QJsonArray::fromStringList(m_sent["to"].toStringList())},
                                           {"cc", QJsonArray::fromStringList(m_sent["cc"].toStringList())}})
                     .toJson(QJsonDocument::Compact);
-    ask(QStringList{m_heldVerb} + marks, 60000, [this, marks, letter, sent = m_sent](bool ok, const QJsonObject &answer) {
+    ask(letter ? m_sent["command"].toStringList() : QStringList{m_heldVerb} + marks, 60000, [this, marks, letter, sent = m_sent](bool ok, const QJsonObject &answer) {
         QStringList back = marks;
         if (ok) {
             back.clear();
@@ -658,9 +687,13 @@ void Backend::open(const QString &id) {
         emit wantsUrl(row["url"].toString());
     else if (!row["block"].toString().isEmpty())
         ask({"go", row["block"].toString()}, 10000, [](bool, const QJsonObject &) {});
-    if (topics.isEmpty())
-        return;
-    dropDraft();
+    if (!topics.isEmpty())
+        openRow(row);
+}
+
+void Backend::openRow(const QVariantMap &row) {
+    const QStringList topics = row["topics"].toStringList();
+    clearDraft();
     m_letter = row;
     m_mails.clear();
     const int number = ++m_letterNumber;
@@ -680,17 +713,61 @@ void Backend::open(const QString &id) {
                                                 {"email", part["email"].toString()},
                                                 {"at", secondsOf(part.toObject()) * 1000},
                                                 {"html", html(part["text"].toString())}};
+            if (const QJsonArray parts = answer["parts"].toArray(); !parts.isEmpty())
+                m_mails[i].newest = parts.last()["at"].toString();
             showLetter();
         });
+        readFiles(i, number);
     }
     showLetter();
+}
+
+// What's attached, from HEY. Pictures that a mail only points to on the web stay
+// there: fetching one tells the sender that it was read.
+void Backend::readFiles(int i, int number) {
+    ask({"files", m_mails[i].topic}, 30000, [this, i, number](bool ok, const QJsonObject &answer) {
+        if (number != m_letterNumber || !ok)
+            return;
+        static const QStringList shown{"image/png", "image/jpeg", "image/gif", "image/webp"};
+        for (const QJsonValue &file : answer["files"].toArray()) {
+            const QString kind = file["kind"].toString();
+            m_mails[i].files << QVariantMap{{"id", file["id"].toString()}, {"name", file["name"].toString()}, {"kind", kind},
+                                            {"size", file["size"].toInteger()}, {"picture", shown.contains(kind) && file["size"].toInteger() < 11000000}, {"source", QString()}};
+        }
+        if (m_mails[i].files.isEmpty())
+            return;
+        showLetter();
+        readFile(i, 0, number);
+    });
+}
+
+// One after the other, so that a full album doesn't keep the rest waiting.
+void Backend::readFile(int i, int n, int number) {
+    while (n < m_mails[i].files.size() && !m_mails[i].files[n].toMap()["picture"].toBool())
+        ++n;
+    if (n >= m_mails[i].files.size())
+        return;
+    ask({"file", m_mails[i].files[n].toMap()["id"].toString()}, 60000, [this, i, n, number](bool ok, const QJsonObject &answer) {
+        if (number != m_letterNumber)
+            return;
+        QVariantMap file = m_mails[i].files[n].toMap();
+        if (ok)
+            file["source"] = "data:" + file["kind"].toString() + ";base64," + answer["data"].toString();
+        else
+            file["picture"] = false;
+        m_mails[i].files[n] = file;
+        showLetter();
+        readFile(i, n + 1, number);
+    });
 }
 
 void Backend::showLetter() {
     QVariantList mails;
     for (const Mail &mail : std::as_const(m_mails))
-        mails << QVariantMap{{"title", mail.title}, {"trouble", mail.trouble}, {"parts", mail.parts}, {"here", mail.here}};
+        mails << QVariantMap{{"title", mail.title}, {"trouble", mail.trouble}, {"parts", mail.parts}, {"here", mail.here}, {"files", mail.files}};
     m_letter["mails"] = mails;
+    m_letter["canAnswer"] = !begin("answer").isEmpty();
+    m_letter["canForward"] = !begin("forward").isEmpty();
     emit letterChanged();
 }
 
@@ -698,22 +775,23 @@ void Backend::closeLetter() {
     ++m_letterNumber;
     m_letter.clear();
     m_mails.clear();
-    dropDraft();
+    clearDraft();
     emit letterChanged();
 }
 
 void Backend::answer(const QString &id, const QString &words) {
     if (m_letter.value("id") != id)
         open(id);
-    if (m_letter.value("id") != id || m_letter.value("answerTo").toString().isEmpty())
+    if (m_letter.value("id") != id || begin("answer").isEmpty())
         return;
     const int number = ++m_draftNumber;
-    m_draft = {{"id", id}, {"state", words.trimmed().isEmpty() ? "ask" : "writing"}, {"words", words.trimmed()}};
-    m_draft["mark"] = m_letter.value("answerMark");
+    m_draft = begin("answer");
+    m_draft["state"] = words.trimmed().isEmpty() ? "ask" : "writing";
+    m_draft["words"] = words.trimmed();
     emit draftChanged();
     if (m_draft["state"] == "ask")
         return;
-    ask({"draft", m_letter.value("answerTo").toString()}, 150000, [this, number](bool ok, const QJsonObject &answer) {
+    ask({"draft", m_draft["topic"].toString()}, 150000, [this, number](bool ok, const QJsonObject &answer) {
         if (number != m_draftNumber)
             return; // it was dropped, or asked for again
         m_draft["state"] = ok ? "ready" : "trouble";
@@ -725,7 +803,168 @@ void Backend::answer(const QString &id, const QString &words) {
     }, words.trimmed().toUtf8());
 }
 
-void Backend::dropDraft() {
+// A letter about the open mail, or nothing when it isn't here yet. An answer to a row
+// takes that row off the list; anything else says which message was on the screen.
+QVariantMap Backend::begin(const QString &kind) const {
+    if (m_mails.isEmpty())
+        return {};
+    const QString to = m_letter.value("answerTo").toString();
+    int at = 0;
+    for (int i = 0; i < m_mails.size(); ++i)
+        if (m_mails[i].topic == to)
+            at = i;
+    QVariantMap row = m_letter;
+    row.remove("mails");
+    QVariantMap draft{{"kind", kind}, {"id", m_letter["id"]}, {"row", row}, {"state", "ready"}, {"words", ""}, {"topic", m_mails[at].topic}, {"text", ""},
+                      {"subject", m_mails[at].title}, {"from", ""}, {"to", QStringList()}, {"cc", QStringList()}, {"mark", "draft"}, {"byHand", false}, {"failed", false}};
+    if (kind == "answer" && !to.isEmpty()) {
+        draft["mark"] = m_letter["answerMark"];
+        draft["command"] = QStringList{"send", m_letter["answerMark"].toString()};
+    } else {
+        if (m_mails[at].newest.isEmpty())
+            return {};
+        draft["command"] = QStringList{kind == "answer" ? "reply" : "forward", m_mails[at].topic + "@" + m_mails[at].newest};
+    }
+    return draft;
+}
+
+void Backend::answerByHand() {
+    const QVariantMap draft = begin("answer");
+    if (draft.isEmpty())
+        return;
+    const int number = ++m_draftNumber;
+    m_draft = draft;
+    m_draft["state"] = "writing";
+    m_draft["byHand"] = true;
+    emit draftChanged();
+    ask({"envelope", draft["topic"].toString()}, 30000, [this, number](bool ok, const QJsonObject &answer) {
+        if (number != m_draftNumber)
+            return;
+        m_draft["state"] = ok ? "ready" : "trouble";
+        for (const char *key : {"subject", "from"})
+            m_draft[key] = answer[key].toString();
+        for (const char *key : {"to", "cc"})
+            m_draft[key] = answer[key].toVariant().toStringList();
+        emit draftChanged();
+    });
+}
+
+void Backend::forward() {
+    const QVariantMap draft = begin("forward");
+    if (draft.isEmpty())
+        return;
+    ++m_draftNumber;
+    m_draft = draft;
+    m_draft["byHand"] = true;
+    emit draftChanged();
+    fetchPeople();
+}
+
+void Backend::compose() {
+    if (!m_draft.isEmpty())
+        return;
+    if (!m_letter.isEmpty())
+        closeLetter();
+    ++m_draftNumber;
+    m_draft = {{"kind", "new"}, {"id", ""}, {"state", "ready"}, {"words", ""}, {"text", ""}, {"subject", ""}, {"from", m_senders.value(0)}, {"to", QStringList()},
+               {"cc", QStringList()}, {"mark", "draft"}, {"command", QStringList{"compose"}}, {"byHand", false}, {"failed", false}};
+    emit draftChanged();
+    fetchPeople();
+}
+
+void Backend::write(const QString &words, const QVariantMap &now) {
+    if (m_draft.value("kind") != "new" || m_draft.value("state") != "ready" || words.trimmed().isEmpty())
+        return;
+    const int number = ++m_draftNumber;
+    m_draft.insert(now);
+    m_draft["state"] = "writing";
+    m_draft["words"] = words.trimmed();
+    m_draft["failed"] = false;
+    emit draftChanged();
+    const QJsonObject wish{{"to", QJsonArray::fromStringList(m_draft["to"].toStringList())}, {"subject", m_draft["subject"].toString()}, {"words", words.trimmed()}};
+    ask({"write"}, 150000, [this, number](bool ok, const QJsonObject &answer) {
+        if (number != m_draftNumber)
+            return;
+        m_draft["state"] = "ready";
+        m_draft["failed"] = !ok;
+        if (ok) {
+            m_draft["text"] = answer["text"].toString();
+            m_draft["subject"] = answer["subject"].toString();
+        }
+        emit draftChanged();
+    }, QJsonDocument(wish).toJson(QJsonDocument::Compact));
+}
+
+void Backend::fetchPeople() {
+    if (m_askedPeople)
+        return;
+    m_askedPeople = true;
+    ask({"people"}, 60000, [this](bool ok, const QJsonObject &answer) {
+        m_askedPeople = ok;
+        if (!ok)
+            return;
+        m_people.clear();
+        for (const QJsonValue &one : answer["people"].toArray()) {
+            // A comma would make two people of one.
+            static const QRegularExpression odd("[,<>\"\n]");
+            const QString email = one["email"].toString(), name = one["name"].toString().remove(odd).trimmed();
+            m_people << (name.isEmpty() || name == email ? email : name + " <" + email + ">");
+        }
+        m_senders = answer["from"].toVariant().toStringList();
+        emit peopleChanged();
+    });
+}
+
+QStringList Backend::split(const QString &line) {
+    static const QRegularExpression between("[,;\n]");
+    QStringList out;
+    for (const QString &one : line.split(between))
+        if (!one.trimmed().isEmpty())
+            out << one.trimmed();
+    return out;
+}
+
+// The same as the helper's, which has the last word.
+bool Backend::address(const QString &text) {
+    static const QRegularExpression good("^(?:[^<>]*<)?(?!-)[^\\s@,;<>\"]+@[^\\s@,;<>\".]+(?:\\.[^\\s@,;<>\".]+)+>?$");
+    return good.match(text).hasMatch() && text.contains('<') == text.endsWith('>');
+}
+
+QStringList Backend::suggest(const QString &line) const {
+    const QString last = line.mid(line.lastIndexOf(',') + 1).trimmed().toLower();
+    QStringList out;
+    if (last.isEmpty() || last.endsWith('>'))
+        return out;
+    const QStringList there = split(line);
+    for (const QString &one : m_people) {
+        const QString low = one.toLower();
+        if (!there.contains(one) && low != last && (low.startsWith(last) || low.contains(" " + last) || low.contains("<" + last)))
+            out << one;
+        if (out.size() == 4)
+            break;
+    }
+    return out;
+}
+
+QString Backend::complete(const QString &line, const QString &person) const {
+    const qsizetype comma = line.lastIndexOf(',');
+    return (comma < 0 ? QString() : line.left(comma + 1) + " ") + person + ", ";
+}
+
+QString Backend::lacking(const QVariantMap &now) const {
+    QVariantMap draft = m_draft;
+    draft.insert(now);
+    for (const QString &one : draft["to"].toStringList() + draft["cc"].toStringList())
+        if (!address(one))
+            return "address";
+    if (draft["to"].toStringList().isEmpty())
+        return "people";
+    if (draft["kind"] == "new" && draft["subject"].toString().trimmed().isEmpty())
+        return "subject";
+    return draft["text"].toString().trimmed().isEmpty() && draft["kind"] != "forward" ? "words" : "";
+}
+
+void Backend::clearDraft() {
     ++m_draftNumber;
     if (m_draft.isEmpty())
         return;
@@ -733,16 +972,27 @@ void Backend::dropDraft() {
     emit draftChanged();
 }
 
+void Backend::dropDraft(const QVariantMap &now) {
+    if (!now.isEmpty() && m_draft.value("state") == "ready"
+        && (!now["text"].toString().trimmed().isEmpty() || (m_draft["kind"] != "answer" && !now["to"].toStringList().isEmpty()))) {
+        m_dropped = m_draft;
+        m_dropped.insert(now);
+        m_forget.start();
+        emit heldChanged();
+    }
+    clearDraft();
+}
+
 // It waits like any other decision, so there's time to take it back.
-void Backend::sendDraft(const QString &text) {
-    if (m_draft.value("state") != "ready" || text.trimmed().isEmpty() || m_draft["to"].toStringList().isEmpty())
+void Backend::sendDraft(const QVariantMap &now) {
+    if (m_draft.value("state") != "ready" || !lacking(now).isEmpty())
         return;
     QVariantMap draft = m_draft;
-    draft["text"] = text;
+    draft.insert(now);
     send(); // what was held before
     m_sent = draft;
     m_heldVerb = "send";
-    m_heldMarks = {draft["mark"].toString()};
+    m_heldMarks = QStringList{draft["mark"].toString()};
     m_gone << m_heldMarks.first();
     m_holdTimer.start();
     closeLetter();

@@ -15,6 +15,15 @@ namespace smewmail
 //   smewmail costs         what each kind of Claude task has used so far
 //   smewmail draft TOPIC   has Claude write a reply from a few words (on stdin)
 //   smewmail send ID@AT    sends the reply on stdin: {"text","to","cc"}, as shown
+//   smewmail envelope TOPIC whom a reply would go to, for writing it by hand
+//   smewmail reply TOPIC@AT the same as send, for a thread that isn't on the list.
+//                          AT is when its newest message came, as it was shown
+//   smewmail forward TOPIC@AT  passes the newest message on: {"text","to","cc"}
+//   smewmail write         has Claude write a new email: {"to","subject","words"}
+//   smewmail compose       sends a new email: {"text","subject","to","cc","from"}
+//   smewmail people        whom the owner knows, and the owner's own addresses
+//   smewmail files TOPIC   what is attached to a thread
+//   smewmail file ID       one of those, in base64
 //   smewmail rules         what the owner taught it; `rule` adds one from stdin,
 //                          `forget N` drops one, and both have the mail read again
 //   smewmail around        agents, and what other programs left in things/
@@ -373,7 +382,7 @@ pub struct Usage {
 
 /// What Claude answers: verdicts when it sorts, text when it writes.
 @derive(std.Json)
-pub struct Said { pub verdicts: Vec<Verdict> = [], pub text: str = "" }
+pub struct Said { pub verdicts: Vec<Verdict> = [], pub text: str = "", pub subject: str = "" }
 
 @derive(std.Json)
 pub struct ClaudeAnswer {
@@ -771,7 +780,7 @@ pub struct EnvelopeAnswer { pub ok: bool, pub data: Envelope }
 
 /// A reply before it's sent. `to` and `cc` are as HEY would address it.
 @derive(std.Json)
-pub struct Draft { pub text: str, pub subject: str = "", pub from: str = "", pub to: Vec<str>, pub cc: Vec<str> = [] }
+pub struct Draft { pub text: str = "", pub subject: str = "", pub from: str = "", pub to: Vec<str> = [], pub cc: Vec<str> = [] }
 
 /// The address in "Ann <ann@example.com>", or the text itself.
 pub fn address(s: str) -> str {
@@ -795,6 +804,17 @@ pub fn plain_address(s: str) -> bool {
     at == 1 && !s.starts_with("-") && !s.starts_with("@") && !s.ends_with("@")
 }
 
+/// Whom HEY would send a reply to, with nothing written yet.
+fn envelope(topic: str) -> Draft needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad } {
+    let e = std.json.decode<EnvelopeAnswer>(hey(["reply", topic.clone(), "--dry-run", "--json"])?)?.data
+    let sender = e.from ?? Contact { name: .None, email_address: .None, contactable_type: .None }
+    let to: Vec<str> = []
+    for a in e.to ?? [] { to.push(line(a)) }
+    let cc: Vec<str> = []
+    for a in e.cc ?? [] { cc.push(line(a)) }
+    Draft { subject: line(e.subject ?? ""), from: line(sender.email_address ?? ""), to: to, cc: cc }
+}
+
 fn draft(topic: str, words: str) -> Draft needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad, Unsorted } {
     let envelope = std.json.decode<EnvelopeAnswer>(hey(["reply", topic.clone(), "--dry-run", "--json"])?)?.data
     let (parts, cut) = newest(read(topic)?, ROOM * 2)
@@ -816,29 +836,197 @@ fn draft(topic: str, words: str) -> Draft needs { std.sys.Env, std.sys.Fs, std.s
     Draft { text: lines(said.text), subject: line(envelope.subject ?? ""), from: line(sender.email_address ?? ""), to: to, cc: cc }
 }
 
+/// What was typed, as HEY gets it: the same letters on the same lines. As Markdown a
+/// line break would be lost, and a star or a # would turn into something else.
+pub fn as_html(text: str) -> str {
+    let safe = text.trim().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    "<div>${safe.replace("\r\n", "\n").replace("\n", "<br>")}</div>"
+}
+
+/// The words of a `hey` command that say who gets it. Nobody who can't be read as
+/// one plain address. SMEW_ONLY_TO is for tests: nobody else gets mail.
+pub fn whom(d: Draft, only: str) -> Vec<str> fails { Unsorted } {
+    if d.to.len() == 0 { fail Unsorted { why: "nobody to send it to" } }
+    let to: Vec<str> = []
+    for a in d.to { to.push(address(a)) }
+    let cc: Vec<str> = []
+    for a in d.cc { cc.push(address(a)) }
+    for a in to { if !plain_address(a) || (!only.is_empty() && a != only) { fail Unsorted { why: "won't send to ${a}" } } }
+    for a in cc { if !plain_address(a) || (!only.is_empty() && a != only) { fail Unsorted { why: "won't send to ${a}" } } }
+    let words: Vec<str> = ["--to=${std.text.join(to, ",")}"]
+    if cc.len() > 0 { words.push("--cc=${std.text.join(cc, ",")}") }
+    words
+}
+
+fn only_to() -> str needs { std.sys.Env } { std.sys.Env.var("SMEW_ONLY_TO") ?? "" }
+
+fn reply(topic: str, d: Draft) needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, Unsorted } {
+    if d.text.trim().is_empty() { fail Unsorted { why: "nothing to send" } }
+    let words: Vec<str> = ["reply", topic.clone(), "--replace-recipients", "--json", "--message-html=${as_html(d.text)}"]
+    for w in whom(d, only_to())? { words.push(w.clone()) }
+    let _ = hey(words)?
+}
+
 /// Sends exactly what was shown, to exactly whom was shown. A thread with news
-/// since then is left alone. SMEW_ONLY_TO is for tests: nobody else gets mail.
+/// since then is left alone.
 fn send(mark: str, d: Draft) -> Acted needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad, Unsorted } {
-    if d.text.trim().is_empty() || d.to.len() + d.cc.len() == 0 { fail Unsorted { why: "nothing to send, or nobody to send it to" } }
-    let only = std.sys.Env.var("SMEW_ONLY_TO") ?? ""
     let l = imbox()?
     let acted = unchanged(l, [mark.clone()])
     if acted.done.len() == 0 { return acted }
     let topic: u64 = 0
     for it in l.items { if it.id == acted.done[0] { topic = it.topic } }
-    let words: Vec<str> = ["reply", "${topic}", "--replace-recipients", "--json", "--message=${d.text}"]
-    for a in d.to {
-        let to = address(a)
-        if !plain_address(to) || (!only.is_empty() && to != only) { fail Unsorted { why: "won't send to ${to}" } }
-        words.push("--to=${to}")
-    }
-    for a in d.cc {
-        let cc = address(a)
-        if !plain_address(cc) || (!only.is_empty() && cc != only) { fail Unsorted { why: "won't send to ${cc}" } }
-        words.push("--cc=${cc}")
-    }
-    let _ = hey(words)?
+    reply("${topic}", d)?
     acted
+}
+
+/// The two halves of `TOPIC@AT`.
+pub fn halves(mark: str) -> (str, str) {
+    for i in 0..mark.len() { if mark.byte(i) == 64 { return (mark[0..i].clone(), mark[i + 1..mark.len()].clone()) } }
+    (mark.clone(), "")
+}
+
+/// A reply or a forward, for a thread wherever it is. Its newest message has to be
+/// the one that was on the screen, since that's the one HEY takes.
+fn pass(verb: str, mark: str, d: Draft) -> Acted needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad, Unsorted } {
+    let (topic, at) = halves(mark)
+    if !digits(topic) || at.is_empty() { fail Unsorted { why: "which message?" } }
+    let parts = read(topic.clone())?.parts
+    if parts.len() == 0 || parts[parts.len() - 1].at != at { return Acted { done: [], kept: [mark.clone()] } }
+    if verb == "reply" {
+        reply(topic, d)?
+    } else {
+        let words: Vec<str> = ["forward", topic.clone(), "--json"]
+        if !d.text.trim().is_empty() { words.push("--message-html=${as_html(d.text)}") }
+        for w in whom(d, only_to())? { words.push(w.clone()) }
+        let _ = hey(words)?
+    }
+    Acted { done: [], kept: [] }
+}
+
+/// A new email, as it was shown.
+fn compose(d: Draft) -> Acted needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, Unsorted } {
+    if d.text.trim().is_empty() || line(d.subject).is_empty() { fail Unsorted { why: "it has no words or no subject" } }
+    let words: Vec<str> = ["compose", "--json", "--subject=${line(d.subject)}", "--message-html=${as_html(d.text)}"]
+    if !d.from.is_empty() {
+        if !plain_address(d.from) { fail Unsorted { why: "won't send from ${d.from}" } }
+        words.push("--from=${d.from}")
+    }
+    for w in whom(d, only_to())? { words.push(w.clone()) }
+    let _ = hey(words)?
+    Acted { done: [], kept: [] }
+}
+
+@derive(std.Json)
+pub struct Wish { pub to: Vec<str> = [], pub subject: str = "", pub words: str }
+
+/// Has Claude write a new email from a few words. The owner reads it first.
+fn write_new(w: Wish) -> Draft needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad, Unsorted } {
+    let to: Vec<str> = []
+    for a in w.to { to.push(line(a)) }
+    let prompt = "Now: ${today()?}\nThe owner: ${owner()}\nTo: ${std.text.join(to, ", ")}\nThe subject so far: ${line(w.subject)}\nThe owner's words: ${lines(w.words)}\n"
+    let _ = run("mkdir", ["-p", "-m", "700", state_dir()])?
+    let with = model()
+    let answer = claude("starter", prompt, with)?
+    let none: Vec<Verdict> = []
+    let said = answer.structured_output ?? Said { verdicts: none }
+    let good = !answer.is_error && !said.text.is_empty()
+    std.sys.Fs.with_lock("${state_dir()}/lock", .Exclusive, { => note_run("write", with, 1, answer, good)? })?
+    if !good { fail Unsorted { why: "Claude wrote nothing" } }
+    Draft { text: lines(said.text), subject: if line(w.subject).is_empty() { line(said.subject) } else { line(w.subject) }, to: to }
+}
+
+@derive(std.Json)
+pub struct Known1 { pub name: str, pub email: str }
+
+@derive(std.Json)
+pub struct ContactsAnswer { pub ok: bool, pub data: Vec<Contact> }
+
+@derive(std.Json)
+pub struct Sender { pub email: Option<str>, pub default: Option<bool> }
+
+@derive(std.Json)
+pub struct SendersAnswer { pub ok: bool, pub data: Vec<Sender> }
+
+/// `from` has the owner's own addresses, the usual one first.
+@derive(std.Json)
+pub struct People { pub people: Vec<Known1>, pub from: Vec<str> }
+
+/// People before shops, since that's whom one writes to.
+pub fn known_people(c: ContactsAnswer, s: SendersAnswer) -> People {
+    let people: Vec<Known1> = []
+    for persons in [true, false] {
+        for one in c.data {
+            let email = line(one.email_address ?? "")
+            if plain_address(email) && ((one.contactable_type ?? "") == "Person") == persons { people.push(Known1 { name: line(one.name ?? ""), email: email }) }
+        }
+    }
+    let from: Vec<str> = []
+    for first in [true, false] {
+        for one in s.data {
+            let email = line(one.email ?? "")
+            if plain_address(email) && (one.default ?? false) == first { from.push(email) }
+        }
+    }
+    People { people: people, from: from }
+}
+
+fn people() -> People needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad } {
+    let c = std.json.decode<ContactsAnswer>(hey(["contact", "list", "--all", "--json"])?)?
+    known_people(c, std.json.decode<SendersAnswer>(hey(["account", "senders", "--json"])?)?)
+}
+
+// ------------------------------------------------------------- what is attached
+
+@derive(std.Json)
+pub struct Attached { pub id: Option<str>, pub filename: Option<str>, pub content_type: Option<str>, pub byte_size: Option<u64> }
+
+@derive(std.Json)
+pub struct AttachedAnswer { pub ok: bool, pub data: Vec<Attached> }
+
+@derive(std.Json)
+pub struct File { pub id: str, pub name: str, pub kind: str, pub size: u64 }
+
+@derive(std.Json)
+pub struct Files { pub files: Vec<File> }
+
+/// HEY's name for an attachment: a number, a colon, then a number or letters.
+pub fn file_id(s: str) -> bool {
+    let colon: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == 58 && colon == 0 && i > 0 { colon = i } else if colon == 0 {
+            if b < 48 || b > 57 { return false }
+        } else {
+            let fine = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 95
+            if !fine { return false }
+        }
+    }
+    colon > 0 && colon + 1 < s.len() && s.len() < 200
+}
+
+pub fn attached(answer: AttachedAnswer) -> Files {
+    let files: Vec<File> = []
+    for a in answer.data {
+        let id = line(a.id ?? "")
+        if file_id(id) { files.push(File { id: id, name: short(a.filename ?? "a file", 120), kind: line(a.content_type ?? ""), size: a.byte_size ?? 0 }) }
+    }
+    Files { files: files }
+}
+
+@derive(std.Json)
+pub struct Bytes64 { pub data: str }
+
+/// What a phone can be sent in one go.
+const FILE_MOST: u64 = 11000000
+
+fn file(id: str) -> Bytes64 needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let own = line(run("mktemp", ["-d", "${std.sys.temp_dir()}/smew-file-XXXXXX"])?)
+    defer { let _ = std.sys.Fs.remove_tree(own) ?? () }
+    // Its own name for it, since the one in the mail was chosen by a stranger.
+    let place = "${own}/file"
+    let _ = hey(["attachment", "save", id.clone(), "--output", place.clone(), "--json"])?
+    let bytes = std.sys.Fs.read_regular_bounded(place, FILE_MOST)?
+    Bytes64 { data: std.enc.base64_str(bytes.view_of(), .Standard) }
 }
 
 // ------------------------------------------------------------- the owner's rules
@@ -1071,6 +1259,34 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
         std.sys.Stdio.write_out(std.json.encode(send(args[1].clone(), std.json.decode<Draft>(stdin_text()?)?)?))?
         return 0
     }
+    if args.len() == 2 && args[0] == "envelope" && digits(args[1]) {
+        std.sys.Stdio.write_out(std.json.encode(envelope(args[1].clone())?))?
+        return 0
+    }
+    if args.len() == 2 && (args[0] == "reply" || args[0] == "forward") {
+        std.sys.Stdio.write_out(std.json.encode(pass(args[0].clone(), args[1].clone(), std.json.decode<Draft>(stdin_text()?)?)?))?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "compose" {
+        std.sys.Stdio.write_out(std.json.encode(compose(std.json.decode<Draft>(stdin_text()?)?)?))?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "write" {
+        std.sys.Stdio.write_out(std.json.encode(write_new(std.json.decode<Wish>(stdin_text()?)?)?))?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "people" {
+        std.sys.Stdio.write_out(std.json.encode(people()?))?
+        return 0
+    }
+    if args.len() == 2 && args[0] == "files" && digits(args[1]) {
+        std.sys.Stdio.write_out(std.json.encode(attached(std.json.decode<AttachedAnswer>(hey(["attachment", "list", args[1].clone(), "--json", "--allow-partial"])?)?)))?
+        return 0
+    }
+    if args.len() == 2 && args[0] == "file" && file_id(args[1]) {
+        std.sys.Stdio.write_out(std.json.encode(file(args[1].clone())?))?
+        return 0
+    }
     if args.len() == 1 && args[0] == "rules" {
         std.sys.Stdio.write_out(std.json.encode(rules()))?
         return 0
@@ -1105,7 +1321,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
         std.sys.Stdio.write_out("{}")?
         return 0
     }
-    std.sys.Stdio.eprintln("usage: smewmail list | all | sort | costs | read TOPIC | seen ID@AT… | delete ID@AT… | draft TOPIC | send ID@AT | rules | rule | forget N | around | github | go BLOCK")
+    std.sys.Stdio.eprintln("usage: smewmail list | all | sort | costs | read TOPIC | seen ID@AT… | delete ID@AT… | draft TOPIC | send ID@AT | envelope TOPIC | reply TOPIC@AT | forward TOPIC@AT | write | compose | people | files TOPIC | file ID | rules | rule | forget N | around | github | go BLOCK")
     2
 }
 
@@ -1221,4 +1437,39 @@ test "a pull request's state" {
     assert pull(a_pull(true, "FAILURE", "APPROVED")).state == "trouble"
     assert pull(a_pull(true, "SUCCESS", "APPROVED")).state == "needs"
     assert pull(a_pull(true, "", "")).state == "moving"
+}
+
+test "what was typed is sent as it was typed" {
+    assert as_html(" Hi *Ann*,\n\n1 < 2 & \"so\"\n# not a heading\n") == "<div>Hi *Ann*,<br><br>1 &lt; 2 &amp; &quot;so&quot;<br># not a heading</div>"
+}
+
+priv fn to_whom(to: Vec<str>, cc: Vec<str>, only: str) -> str {
+    let words = whom(Draft { to: to.clone(), cc: cc.clone() }, only) catch { Unsorted { .. } => return "no" }
+    std.text.join(words, " ")
+}
+
+test "it goes to whom was shown and to nobody else" {
+    assert to_whom(["Ann <ann@example.com>", "bo@example.com"], ["cy@example.com"], "") == "--to=ann@example.com,bo@example.com --cc=cy@example.com"
+    assert to_whom([], ["cy@example.com"], "") == "no"
+    assert to_whom(["Ann"], [], "") == "no"
+    assert to_whom(["a@example.com,b@example.com"], [], "") == "no"
+    assert to_whom(["me@example.com"], ["ann@example.com"], "me@example.com") == "no"
+    assert to_whom(["me@example.com"], [], "me@example.com") == "--to=me@example.com"
+}
+
+test "a thread and its newest message" {
+    assert halves("12@2026-01-01T00:00:00Z") == ("12", "2026-01-01T00:00:00Z")
+    assert halves("12") == ("12", "")
+}
+
+test "people come before shops, and the usual address first" {
+    let c = std.json.decode<ContactsAnswer>("{\"ok\":true,\"data\":[{\"name\":\"Shop\",\"email_address\":\"s@example.com\",\"contactable_type\":\"Service\"},{\"name\":\"Ann\",\"email_address\":\"a@example.com\",\"contactable_type\":\"Person\"},{\"name\":\"Odd\"}]}")?
+    let p = known_people(c, std.json.decode<SendersAnswer>("{\"ok\":true,\"data\":[{\"email\":\"b@example.com\",\"default\":false},{\"email\":\"m@example.com\",\"default\":true}]}")?)
+    assert p.people.len() == 2 && p.people[0].name == "Ann"
+    assert p.from.len() == 2 && p.from[0] == "m@example.com"
+}
+
+test "only HEY's own names for files" {
+    assert file_id("67890:1") && file_id("67890:e-bs_I9a")
+    for s in ["", ":", "1", "1:", ":1", "1:2:3", "--help", "1:a/b", "1:..", "../x:1"] { assert !file_id(s) }
 }

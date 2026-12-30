@@ -154,10 +154,12 @@ import Testing
     }
 
     @Test func onlyMailCanBeAskedFor() {
-        for good in [["list"], ["sort"], ["read", "12"], ["draft", "12"], ["send", "1@2"], ["seen", "1@2", "x:a"], ["rule"], ["forget", "0"]] {
+        for good in [["list"], ["sort"], ["read", "12"], ["draft", "12"], ["send", "1@2"], ["seen", "1@2", "x:a"], ["rule"], ["forget", "0"],
+                     ["envelope", "12"], ["reply", "1@2"], ["forward", "1@2"], ["compose"], ["write"], ["people"], ["files", "12"], ["file", "1:a-b"]] {
             #expect(Phones.limit(good) != nil, "\(good)")
         }
-        for bad in [[], ["go", "block:1"], ["read", "../x"], ["read"], ["read", ""], ["draft", "-1"], ["list", "x"], ["send"], ["send", "1", "2"], ["seen"], ["--help"]] {
+        for bad in [[], ["go", "block:1"], ["read", "../x"], ["read"], ["read", ""], ["draft", "-1"], ["list", "x"], ["send"], ["send", "1", "2"], ["seen"], ["--help"],
+                    ["file", "--output"], ["file"], ["forward", "--to=a@b.c"], ["compose", "x"], ["files", "../x"]] {
             #expect(Phones.limit(bad) == nil, "\(bad)")
         }
     }

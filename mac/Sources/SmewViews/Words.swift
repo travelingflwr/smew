@@ -81,9 +81,17 @@ enum Words {
     private static func clock(_ at: Date) -> String {
         Calendar.current.isDateInToday(at) ? at.formatted(date: .omitted, time: .shortened) : at.formatted(.dateTime.weekday().hour().minute())
     }
+    static func lacking(_ lacking: Store.Lacking) -> String {
+        switch lacking {
+        case .people: "Who is it to?"
+        case .address(let one): "“\(one)” isn't an address."
+        case .subject: "It needs a subject."
+        case .words: "There's nothing in it yet."
+        }
+    }
     static func held(_ held: Held) -> String {
         switch held.verb {
-        case .send: "Sending to \(held.draft?.to.joined(separator: ", ") ?? "")."
+        case .send: "\(held.draft?.kind == .forward ? "Forwarding" : "Sending") to \(((held.draft?.to ?? []) + (held.draft?.cc ?? [])).joined(separator: ", "))."
         case .delete: "Deleted \(count(held.marks.count, "email", "emails"))."
         case .seen: held.marks.allSatisfy { $0.hasPrefix("x:") } ? "Seen."
             : "\(count(held.marks.count, "email", "emails")) seen, now in All Mail."

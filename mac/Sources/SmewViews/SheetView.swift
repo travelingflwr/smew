@@ -37,11 +37,12 @@ struct SheetView: View {
     @ViewBuilder private var entries: some View {
         Entry("The list", "Esc", desk) { store.place = .list }
         Entry("All Mail", "A", desk) { store.place = .all }
+        Entry("New email", "N", desk) { store.compose() }
         Entry("Check for mail", "R", desk) { store.refresh() }
         if !store.idle.isEmpty { Entry("Let go of what's done or quiet", "L", desk) { store.letGo() } }
         Entry("What you taught Smew", "", desk) { store.fetchRules(); desk.sheet = .rules }
         Entry("What Claude has cost", "", desk) { store.fetchCosts(); desk.costsShown = true }
-        if desk.hasLink { Entry(desk.pairing == nil ? "Your phone and iPad" : "Your Mac", "", desk) { desk.sheet = .link } }
+        if desk.hasLink { Entry(desk.pairing == nil ? "Your other devices" : "Your Mac", "", desk) { desk.sheet = .link } }
         Entry("Font and size", "F", desk) { desk.sheet = .fonts }
         Entry(roomy ? "Swipes" : "Keys and swipes", "?", desk) { desk.sheet = .keys }
     }
@@ -118,6 +119,7 @@ struct SheetView: View {
             ForEach((roomy ? [("tap", "Open it"), ("hold", "Why it's here, and the rest")] : [
                 ("↑ ↓", "Pick something"), ("Enter", "Open it"), ("1 2 3", "Answer it"), ("W", "Why it's here"),
                 ("S", "Mark it as seen"), ("D", "Delete it"), ("L", "Let go of all that's done or quiet"), ("U", "Undo"),
+                ("N", "New email"), ("A F", "In a mail: answer it, forward it"), ("⌘ Enter", "Send it"),
                 ("A", "All Mail, and back"), ("R", "Check for mail"), ("M", "Menu"), ("F", "Font and size"),
                 ("⌘ + −", "Bigger or smaller text"), ("?", "Show or hide this"), ] + (desk.quit == nil ? [] : [("Q", "Quit")])) + [
                 ("← swipe", "Seen; further, delete"), ("swipe →", roomy ? "Open; further, each answer" : "Open; further, each answer, then why"),

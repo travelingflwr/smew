@@ -1,6 +1,9 @@
 import CoreImage.CIFilterBuiltins
 import SmewCore
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// On a phone: which Mac it gets its mail from, and being let in by one.
 @MainActor @Observable public final class Pairing {
@@ -46,7 +49,7 @@ struct PairingView: View {
             }
         } else {
             Text("Your mail lives on your Mac").bold()
-            Text("1. Turn on Tailscale, here and on the Mac.\n2. In Smew on the Mac: ☰, then Your phone and iPad, then add one.\n3. Point this device's camera at the code.").foregroundStyle(Plumage.soft)
+            Text("1. Turn on Tailscale, here and on the Mac.\n2. In Smew on the Mac: ☰, then Your other devices, then add one.\n3. Point this device's camera at the code.").foregroundStyle(Plumage.soft)
             WordButton(word: "close", type: type) { desk.sheet = nil }
         }
     }
@@ -59,9 +62,10 @@ struct PhonesView: View {
     let desk: Desk
     private var type: Type { desk.type }
     private var size: CGFloat { type.size }
+    @SwiftUI.State private var copied = false
 
     var body: some View {
-        Text("Your phone and iPad").bold()
+        Text("Your other devices").bold()
         ForEach(phones.phones) { phone in
             HStack(spacing: 0) {
                 Text(phone.name)
@@ -77,6 +81,14 @@ struct PhonesView: View {
                     .accessibilityElement().accessibilityLabel("A code to scan with your phone's camera")
             }
             Text("Point the camera of your iPhone or iPad at this. It works once, for five minutes.").foregroundStyle(Plumage.soft)
+            HStack(spacing: 0) {
+                Text(copied ? "Copied. Paste it in a terminal there." : "A computer has no camera:").foregroundStyle(Plumage.soft)
+                WordButton(word: copied ? "copy again" : "copy a command for it", type: type) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString("~/.local/lib/smew/smew-link pair '\(invite.url.absoluteString)'", forType: .string)
+                    copied = true
+                }
+            }
         }
         switch phones.door {
         case .noTailscale: Text("Tailscale is off on this Mac, so nobody can come in.").foregroundStyle(Plumage.red)

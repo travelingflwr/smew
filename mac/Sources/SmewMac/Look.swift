@@ -27,6 +27,11 @@ import SmewViews
                     desk.showLink()
                     desk.phones?.add()
                     try? desk.phones?.invite?.url.absoluteString.write(toFile: parts[1], atomically: true, encoding: .utf8)
+                // Words for what is being written: `to:`, `subject:` or `text:`, with _ for a space.
+                case "to": desk.to = parts[1].replacingOccurrences(of: "_", with: " ")
+                case "subject": desk.written?.subject = parts[1].replacingOccurrences(of: "_", with: " ")
+                case "text": desk.written?.text = parts[1].replacingOccurrences(of: "_", with: " ")
+                case "send": _ = desk.key("return", command: true)
                 case "wait": try? await Task.sleep(for: .seconds(Double(parts[1]) ?? 1))
                 default: _ = desk.key(step)
                 }

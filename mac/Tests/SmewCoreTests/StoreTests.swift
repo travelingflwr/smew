@@ -39,7 +39,14 @@ import Testing
 }
 func pause(_ seconds: Double) async throws { try await Task.sleep(for: .seconds(seconds)) }
 
-@MainActor extension Store { var ids: [String] { rows.map(\.id) } }
+@MainActor extension Store {
+    var ids: [String] { rows.map(\.id) }
+    func sendDraft(_ text: String) {
+        guard var draft else { return }
+        draft.text = text
+        sendDraft(draft)
+    }
+}
 
 @MainActor @Suite struct StoreTests {
     let bench: Bench
@@ -102,6 +109,111 @@ func pause(_ seconds: Double) async throws { try await Task.sleep(for: .seconds(
         store.sendDraft("Again")
         try await pause(0.4)
         #expect(bench.log.filter { $0.hasPrefix("send") }.count == 1)
+    }
+
+    // Any mail can be answered or passed on, but only the message that was on the screen.
+    @Test func anyMailCanBeAnsweredByHandAndPassedOn() async throws {
+        let store = try await bench.ready("answers", hold: 0.05)
+        store.place = .all
+        try await until { store.ids.contains("all:150") }
+        store.open("all:150")
+        #expect(!store.canForward) // it isn't here yet
+        try await until { store.canForward && store.canAnswer }
+        store.answerByHand()
+        try await until { store.draft?.step == .ready }
+        #expect(store.draft?.text == "")
+        #expect(store.draft?.to == ["Maren Holt <maren@example.com>"])
+        store.sendDraft(" ") // nothing in it
+        #expect(store.held == nil)
+        store.sendDraft("By hand")
+        try await until { bench.log.count == 1 }
+        #expect(bench.log[0].hasPrefix("reply 150@2"))
+        #expect(bench.log[0].hasSuffix("| By hand"))
+
+        store.open("all:150")
+        try await until { store.canForward }
+        store.forward()
+        store.sendDraft("") // to nobody
+        #expect(store.held == nil)
+        var draft = try #require(store.draft)
+        draft.to = ["sam@example.com"]
+        store.sendDraft(draft)
+        #expect(store.held?.draft?.kind == .forward)
+        #expect(store.ids.contains("all:150"))
+        try await until { bench.log.count == 2 }
+        #expect(bench.log[1].hasPrefix("forward 150@2"))
+        #expect(bench.log[1].contains(" sam@example.com "))
+    }
+
+    @Test func aNewLetterIsWrittenPutAwayTakenBackAndSent() async throws {
+        let store = try await bench.ready("answers", hold: 0.3)
+        store.compose()
+        try await until { !store.people.isEmpty }
+        #expect(store.draft?.from == "me@example.com")
+        var draft = try #require(store.draft)
+        #expect(Store.lacking(draft) == .people)
+        draft.to = ["Ann"]
+        #expect(Store.lacking(draft) == .address("Ann"))
+        draft.to = ["Ann <ann@example.com>"]
+        #expect(Store.lacking(draft) == .subject)
+        store.write("the boat is ready", draft)
+        #expect(store.draft?.step == .writing)
+        try await until { store.draft?.step == .ready }
+        #expect(store.draft?.to == ["Ann <ann@example.com>"])
+        #expect(store.draft?.subject == "About that")
+        draft = try #require(store.draft)
+        draft.text = "My words"
+        store.dropDraft(draft)
+        #expect(store.draft == nil && store.held == nil)
+        store.undo()
+        #expect(store.draft?.text == "My words")
+        #expect(store.dropped == nil)
+        store.sendDraft(draft)
+        store.undo()
+        #expect(store.draft == draft)
+        try await pause(0.5)
+        #expect(bench.log == ["write Ann <ann@example.com> the boat is ready"])
+        store.sendDraft(draft)
+        try await until { bench.log.count == 2 }
+        #expect(bench.log[1] == "compose Ann <ann@example.com> About that | My words")
+        store.compose()
+        store.dropDraft(store.draft) // nothing was written, so there's nothing to keep
+        #expect(store.dropped == nil)
+    }
+
+    // A letter that wasn't sent doesn't write over the one that's being written.
+    @Test func whatWasNotSentWaitsForWhatIsBeingWritten() async throws {
+        let store = try await bench.ready("unsent", hold: 0.05)
+        store.compose()
+        var draft = try #require(store.draft)
+        (draft.to, draft.subject, draft.text) = (["ann@example.com"], "One", "First")
+        store.sendDraft(draft)
+        store.compose()
+        try await until { store.trouble == .unsent }
+        #expect(store.draft?.text == "")
+        store.dropDraft()
+        #expect(store.draft?.text == "First")
+        store.write("something else", draft)
+        try await until { store.draft?.step == .ready }
+        #expect(store.draft?.failed == true)
+        #expect(store.draft?.text == "First")
+    }
+
+    @Test func picturesComeWithTheMail() async throws {
+        let store = try await bench.ready("answers")
+        store.open("thing:cabin")
+        try await until { store.letter?.mails[0].files.first?.data != nil }
+        let files = try #require(store.letter?.mails[0].files)
+        #expect(files.count == 2)
+        #expect(files[0].data?.starts(with: [0x89, 0x50, 0x4E, 0x47]) == true)
+        #expect(!files[1].isPicture && files[1].data == nil)
+    }
+
+    @Test func addresses() {
+        for good in ["ann@example.com", "Ann <ann@example.com>"] { #expect(Address.good(good), "\(good)") }
+        for bad in ["", "Ann", "ann@", "@example.com", "ann@example", "-a@example.com", "a b@example.com", "Ann <ann>", "a@b@example.com"] { #expect(!Address.good(bad), "\(bad)") }
+        #expect(Address.split("Ann <a@example.com>, b@example.com,") == ["Ann <a@example.com>", "b@example.com"])
+        #expect(Person(name: "Lee, Ann", email: "a@example.com").full == "Lee Ann <a@example.com>")
     }
 
     @Test func whoOwesAnAnswerForDaysNeedsYou() async throws {

@@ -32,11 +32,26 @@ namespace {
 
 constexpr auto version = "0.1.0";
 
+// Once this computer is paired with the owner's Mac (`smew-link pair`), the Mac reads,
+// sorts and sends, and this is another window on the same page.
+QString link() {
+    const QString config = qEnvironmentVariable("XDG_CONFIG_HOME", QDir::homePath() + "/.config");
+    if (!QFileInfo::exists(config + "/smew/mac.json"))
+        return {};
+    const QString here = QCoreApplication::applicationDirPath();
+    for (const QString &path : {here + "/../lib/smew/smew-link", here + "/../link/smew-link"})
+        if (QFileInfo(path).isExecutable())
+            return path;
+    return {};
+}
+
 // SMEW_HELPER stands in for the helper with made-up mail, and then there is
 // no HEY to follow either.
 QString helper() {
     if (const QString other = qEnvironmentVariable("SMEW_HELPER"); !other.isEmpty())
         return other;
+    if (const QString mac = link(); !mac.isEmpty())
+        return mac;
     const QString here = QCoreApplication::applicationDirPath();
     for (const QString &path : {here + "/../lib/smew/smewmail", here + "/../helper/smewmail"})
         if (QFileInfo(path).isExecutable())
@@ -47,6 +62,8 @@ QString helper() {
 QStringList watcher() {
     if (qEnvironmentVariableIsSet("SMEW_HELPER"))
         return {};
+    if (const QString mac = link(); !mac.isEmpty())
+        return {mac, "watch"};
     return {"hey", "watch", "--box", "imbox", "--json"};
 }
 
@@ -62,7 +79,7 @@ int watch(int argc, char *argv[]) {
     QByteArray last;
     auto say = [&] {
         QJsonObject now = QJsonObject::fromVariantMap(backend.counts());
-        now["on"] = backend.loaded() && backend.trouble() != "hey" && backend.trouble() != "helper";
+        now["on"] = backend.loaded() && backend.trouble() != "hey" && backend.trouble() != "helper" && backend.trouble() != "away";
         const QByteArray line = QJsonDocument(now).toJson(QJsonDocument::Compact) + '\n';
         if (line == last)
             return;
@@ -151,6 +168,10 @@ int main(int argc, char *argv[]) {
         QTimer::singleShot(800 + keys.size() * 300 + delay, &app, [&engine, shot] {
             if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()))
                 window->grabWindow().save(shot);
+            // The letter is in a window of its own: beside the first, as NAME.letter.png.
+            for (QWindow *other : QGuiApplication::topLevelWindows())
+                if (auto *letter = qobject_cast<QQuickWindow *>(other); letter && letter->objectName() == "letter" && letter->isVisible())
+                    letter->grabWindow().save(shot + ".letter.png");
             QCoreApplication::quit();
         });
     }

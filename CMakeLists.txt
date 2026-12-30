@@ -36,8 +36,10 @@ set_tests_properties(smew_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen
 include(GNUInstallDirs)
 # The mail helper is written in Blood and built by itself: see README.md.
 # It reads its instructions for Claude from beside itself.
-install(PROGRAMS helper/smewmail DESTINATION lib/smew)
-install(FILES helper/sorter.txt helper/sorter.json helper/writer.txt helper/writer.json DESTINATION lib/smew)
+install(PROGRAMS link/smew-link DESTINATION lib/smew)
+# A computer that gets its page from a Mac has no use for the helper but its agents.
+install(PROGRAMS helper/smewmail DESTINATION lib/smew OPTIONAL)
+install(FILES helper/sorter.txt helper/sorter.json helper/writer.txt helper/writer.json helper/starter.txt helper/starter.json DESTINATION lib/smew)
 install(TARGETS smew RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES share/smew.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES share/smew.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)

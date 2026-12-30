@@ -2,6 +2,7 @@
 """Made-up mail in the helper's format, for tests. SMEW_FAKE=slow takes a while
 to sort, SMEW_FAKE=down can't."""
 import json, os, sys, time, datetime
+DUCK = "iVBORw0KGgoAAAANSUhEUgAAAVAAAAD8CAIAAACuI2uvAAAEuUlEQVR42u3dsQ3CMBRFUQahoIiSieioaKiZhIIZoGAGamYhWzABkoWMbP9/pDsAMj6vs7LZ7mZJSdo4Agl4ScBLAl4S8JKAlwS8JOAlAS8JeEnASwJeAl4S8GrW6XgYIv8U8AJewAt4AS/gBTzwwAt44IEX8MADL+CBB17AAw888AIeeOAFPPDAC3jggRfwAl7AC3iMv7eu7yEyDcALeOCBF/ACHnjgBTzwwAt44IEX8MADL+CBB17AAw888AIeeOAFPPDAC3jggRfwwAMv4IEHHuNMmQbggQceeOCBB17AAw+8gAceeAEPPPACHnjggRfwwAMv4IEHXsADDzzwwAMPPPDAAw888MADDzzwwAMPfD7GyzxVzzQAL+CBB17AAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAt44IEHXsADD7yABx74Fl1vzyFqyzjeNAAPPPDAAw888MALeOCBF/DAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAA5/1eewo4D2PBR544IEHHnjggQceeOCBBx544IEX8MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw98r7X97CTGAh544AU88MADL+CBB17AAw+8gAceeOCBBx544IEHHnjggQceeOCBBx544IEX8MADL+CBB17AAw888AI+B+Py3xlvmIAHHnjgBTzwwAt44IEX8MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAC3jggcfYo9d64Ecp3tgBDzzwwAt44IEHHnjggQceeOCBBx544IEHHnjggQceeOCBBx544IEHHnjggQceeOCBBx544IEHHnjgBTzwwGMsAQ+8BDzwAh544AU88MALeOCBF/DAAy/ggQdewAMPvIAHHngBDzzwAh544AU88BLwwAt44IH/vWWeggU88MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADD7znsb1OA8b9BzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwOfOZycxjhHwwAMPvIAHHnjggQceeOCBBx544AU88MALeOCBF/DAAy/ggQdewAMPvIAHHngBDzzwwAMv4IGPC37/uKti5ZfJiNTFWV7m+wk88MADL+CBB17AAw+8gAceeOCBBx544IEHHnjggQceeOCBBx544IEHHnjggQceeOCBBx544IEHXsADD/x/Ol9ehRmRnI3yH41yk4EHHnjgHRPwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888G4y8MAD7yYDDzzwwDsm4IEHPmLmRp7HAg+8gAdeAh54CXjgJeCBl4AHXgIeeAl44CXggZeAB14CHngBDzzwAh544AW8jJ2AF/ACXsALeAEv4AW8gBfwAl7AC3gBL+AFPPACHnjgBbyzAl7AC3gBL+AFvDrpA1lzF30bQelRAAAAAElFTkSuQmCC"
 now = datetime.datetime.now(datetime.timezone.utc)
 def ago(h): return (now - datetime.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")
 def it(i, who, title, h, status, what, detail="", when="", thing="", kind="", sure=True):
@@ -45,6 +46,22 @@ if verb in ("around", "github"):
 if verb == "draft":
     words = sys.stdin.read(); log("draft " + sys.argv[2] + " " + words)
     print(json.dumps({"text": words + ".\n\nSee you there!", "subject": "Re: Cabin", "from": "me@example.com", "to": ["Maren Holt <maren@example.com>"], "cc": []})); sys.exit()
+if verb == "envelope":
+    print(json.dumps({"text": "", "subject": "Re: Cabin", "from": "me@example.com", "to": ["Maren Holt <maren@example.com>"], "cc": []})); sys.exit()
+if verb == "write":
+    w = json.load(sys.stdin); log("write " + ",".join(w["to"]) + " " + w["words"])
+    if os.environ.get("SMEW_FAKE") == "unsent": sys.exit(1)
+    print(json.dumps({"text": "Hello!\n\n" + w["words"] + ".", "subject": w["subject"] or "About that", "from": "", "to": w["to"], "cc": []})); sys.exit()
+if verb == "people":
+    print(json.dumps({"people": [{"name": "Maren Holt", "email": "maren@example.com"}, {"name": "Sam Reed", "email": "sam@example.com"}, {"name": "Boot Store", "email": "boots@example.com"}], "from": ["me@example.com", "other@example.com"]})); sys.exit()
+if verb == "files":
+    print(json.dumps({"files": [{"id": "1:duck", "name": "cabin.png", "kind": "image/png", "size": 1200}, {"id": "2:map", "name": "ferry times.pdf", "kind": "application/pdf", "size": 48200}] if sys.argv[2] == "103" else []})); sys.exit()
+if verb == "file":
+    print(json.dumps({"data": DUCK})); sys.exit()
+if verb in ("reply", "forward", "compose"):
+    d = json.load(sys.stdin); log(" ".join([verb] + sys.argv[2:3] + [",".join(d["to"]), d["subject"], "|", d["text"].replace("\n", "|")]))
+    if os.environ.get("SMEW_FAKE") == "unsent": sys.exit(1)
+    print(json.dumps({"done": [], "kept": []})); sys.exit()
 if verb == "send":
     d = json.load(sys.stdin); log("send " + sys.argv[2].split("@")[0] + " " + ",".join(d["to"]) + " " + d["text"].replace("\n", "|"))
     if os.environ.get("SMEW_FAKE") == "unsent": sys.exit(1)

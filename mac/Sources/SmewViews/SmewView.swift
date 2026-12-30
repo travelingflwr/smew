@@ -38,6 +38,10 @@ public struct SmewView: View {
                     shade { store.closeLetter() }
                     LetterView(letter: letter, desk: desk).transition(.opacity)
                 }
+                if let draft = store.draft, draft.kind == .new, store.letter == nil {
+                    shade {}
+                    NewLetter(draft: draft, desk: desk).transition(.opacity)
+                }
                 if let sheet = desk.sheet {
                     shade { desk.sheet = nil }
                     SheetView(sheet: sheet, desk: desk)
@@ -49,6 +53,7 @@ public struct SmewView: View {
         .tint(Plumage.accent)
         .environment(\.roomy, roomy)
         .preferredColorScheme(.dark)
+        .onChange(of: store.draft, initial: true) { _, draft in desk.take(draft) }
     }
 
     private func shade(_ close: @escaping () -> Void) -> some View {
@@ -68,6 +73,8 @@ public struct SmewView: View {
             if store.place == .all { WordButton(word: "back to the list", type: type) { store.place = .list } }
             Spacer()
             Text(store.sorting ? "Claude is reading…" : "").foregroundStyle(Plumage.dim).padding(.trailing, size)
+            // With keys it's N, and it's in the menu.
+            if roomy { WordButton(word: "write", type: type) { store.compose() } }
         }
         .modifier(Swiped(id: Desk.header, desk: desk))
         .contentShape(.rect)
@@ -145,6 +152,8 @@ public struct SmewView: View {
             Group {
                 if let held = store.held {
                     Text(Words.held(held)).lineLimit(1)
+                } else if store.dropped != nil {
+                    Text("Put away, not sent.")
                 } else if let trouble = store.trouble {
                     Text(Words.trouble(trouble, from: store.checked)).foregroundStyle(Plumage.red)
                 } else if desk.costsShown, let costs = store.costs {
@@ -152,10 +161,10 @@ public struct SmewView: View {
                 }
             }
             .padding(.leading, (size * 0.6).rounded())
-            if store.held != nil { WordButton(word: "undo", type: type) { store.undo() } }
+            if store.held != nil || store.dropped != nil { WordButton(word: store.held == nil ? "bring it back" : "undo", type: type) { store.undo() } }
             Spacer(minLength: size)
             // The other half of the question: what can I let go of?
-            if store.held == nil, store.place == .list, !store.idle.isEmpty {
+            if store.held == nil, store.dropped == nil, store.place == .list, !store.idle.isEmpty {
                 WordButton(word: desk.letGoWords, tone: Plumage.dim, type: type) { desk.act(.letGo, on: "") }
             }
         }

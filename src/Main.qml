@@ -107,6 +107,7 @@ ApplicationWindow {
         switch (trouble) {
         case "helper": return qsTr("Smew's mail helper, smewmail, can't be started.")
         case "hey": return qsTr("Couldn't get mail from HEY.")
+        case "away": return qsTr("Can't reach your Mac. Is Tailscale on?")
         case "claude": return qsTr("Claude couldn't sort the new mail. Trying again in 10 minutes.")
         case "undone": return qsTr("HEY didn't do that, so it's back on the list.")
         case "unsent": return qsTr("HEY didn't say it was sent. Look in All Mail before you send it again.")
@@ -119,8 +120,9 @@ ApplicationWindow {
     readonly property string note: {
         void translator.language
         const held = backend.held
-        if (held.count && held.verb === "send") return qsTr("Sending to %1.").arg(held.to)
+        if (held.count && held.verb === "send") return held.kind === "forward" ? qsTr("Forwarding to %1.").arg(held.to) : qsTr("Sending to %1.").arg(held.to)
         if (held.count) return held.verb === "delete" ? qsTr("Deleted %Ln emails.", "", held.count) : qsTr("%Ln emails seen, now in All Mail.", "", held.count)
+        if (backend.dropped) return qsTr("Put away, not sent.")
         if (backend.trouble) return troubleWords(backend.trouble)
         if (costsShown) return qsTr("Claude has read %Ln threads, worth $%1 at list price.", "", backend.costs.threads).arg(backend.costs.usd.toLocaleString(Qt.locale(), 'f', 2))
         return ""
@@ -177,6 +179,7 @@ ApplicationWindow {
     Shortcut { sequences: ["U", StandardKey.Undo]; enabled: win.free; onActivated: backend.undo() }
     Shortcut { sequence: "Escape"; enabled: win.free; onActivated: { win.picked = ""; backend.view = "list" } }
     Shortcut { sequence: "A"; enabled: win.free; onActivated: backend.view = backend.view === "all" ? "list" : "all" }
+    Shortcut { sequence: "N"; enabled: win.free; onActivated: backend.compose() }
     Shortcut { sequence: "R"; enabled: win.free; onActivated: backend.refresh() }
     Shortcut { sequence: "M"; enabled: win.free; onActivated: menu.open() }
     Shortcut { sequence: "F"; enabled: win.free; onActivated: fonts.open() }
@@ -370,8 +373,8 @@ ApplicationWindow {
                 WordButton {
                     id: undoButton
                     objectName: "undo"
-                    visible: backend.held.count > 0
-                    text: qsTr("undo")
+                    visible: backend.held.count > 0 || backend.dropped
+                    text: backend.held.count > 0 ? qsTr("undo") : qsTr("bring it back")
                     font.pixelSize: win.textSize
                     onClicked: backend.undo()
                 }
@@ -405,6 +408,7 @@ ApplicationWindow {
                 model: [
                     { text: qsTr("The list"), key: "Esc", run: () => backend.view = "list" },
                     { text: qsTr("All Mail"), key: "A", run: () => backend.view = "all" },
+                    { text: qsTr("New email"), key: "N", run: () => backend.compose() },
                     { text: qsTr("Check for mail"), key: "R", run: () => backend.refresh() },
                     { text: qsTr("What you taught Smew"), key: "", run: () => { backend.fetchRules(); rulesSheet.open() } },
                     { text: qsTr("What Claude has cost"), key: "", run: () => { backend.fetchCosts(); costsTimer.restart() } },
@@ -604,6 +608,9 @@ ApplicationWindow {
                     { keys: "D", action: qsTr("Delete it") },
                     { keys: "U", action: qsTr("Undo") },
                     { keys: "A", action: qsTr("All Mail, and back") },
+                    { keys: "N", action: qsTr("New email") },
+                    { keys: "A F", action: qsTr("In a mail: answer it, forward it") },
+                    { keys: "Ctrl Enter", action: qsTr("Send it") },
                     { keys: "R", action: qsTr("Check for mail") },
                     { keys: "M", action: qsTr("Menu") },
                     { keys: "F", action: qsTr("Font and size") },

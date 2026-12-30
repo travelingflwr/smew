@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Smew's mail helper for a computer that gets its page from the owner's Mac.
+
+It takes the same words as `smewmail` and gives the same answers, but has the Mac do
+the work, over Tailscale, the way the phone does (docs/native.md). So mail is read,
+sorted, paid for and sent in one place.
+
+  smew-link pair 'smew://pair?...'   the link under the code that the Mac shows
+  smew-link paired                   which Mac, if there is one
+  smew-link forget                   lets go of it, here
+  smew-link watch                    a line whenever there's news, until it's stopped
+  smew-link list | read 12 | ...     what smewmail takes
+
+It ends with 3 when the Mac can't be reached. What may have been done is never asked twice.
+"""
+import base64, ipaddress, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse
+
+HOME = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+FILE = os.environ.get("SMEW_LINK") or os.path.join(HOME, "smew", "mac.json")
+MOST = 16 << 20
+AWAY = 3
+
+
+class Away(Exception):
+    pass
+
+
+def tailnet(host):
+    try:
+        return ipaddress.ip_address(host) in ipaddress.ip_network("100.64.0.0/10")
+    except ValueError:
+        return False
+
+
+class Wire:
+    """TLS with a key that both ends have. Without it, neither says a word."""
+
+    def __init__(self, host, port, name, key, within=6):
+        how = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        how.check_hostname = False  # there's no certificate: the key is the proof
+        how.verify_mode = ssl.CERT_NONE
+        how.minimum_version = how.maximum_version = ssl.TLSVersion.TLSv1_2
+        how.set_ciphers("PSK-AES128-GCM-SHA256")
+        how.set_psk_client_callback(lambda hint: (name, key))
+        self.n = 0
+        try:
+            plain = socket.create_connection((host, port), timeout=within)
+            plain.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            self.line = how.wrap_socket(plain)
+        except OSError as e:
+            raise Away(str(e))
+
+    def say(self, words=(), data=b"", **more):
+        self.n += 1
+        body = json.dumps({"n": self.n, "words": list(words), "input": base64.b64encode(data).decode(), **more}).encode()
+        try:
+            self.line.sendall(struct.pack(">I", len(body)) + body)
+        except OSError as e:
+            raise Away(str(e))
+        return self.n
+
+    def take(self, count):
+        out = b""
+        while len(out) < count:
+            try:
+                more = self.line.recv(min(count - len(out), 1 << 16))
+            except TimeoutError:
+                if out:
+                    raise Away("it stopped halfway")
+                raise
+            except OSError as e:
+                raise Away(str(e))
+            if not more:
+                raise Away("it hung up")
+            out += more
+        return out
+
+    def hear(self, within):
+        """The next thing said, or TimeoutError when it's quiet."""
+        self.line.settimeout(within)
+        size = struct.unpack(">I", self.take(4))[0]
+        if not 0 < size <= MOST:
+            raise Away("that's no answer")
+        try:
+            return json.loads(self.take(size))
+        except TimeoutError:
+            raise Away("it stopped halfway")
+
+    def answer(self, n, within):
+        end = time.monotonic() + within
+        while (left := end - time.monotonic()) > 0:
+            try:
+                told = self.hear(left)
+            except TimeoutError:
+                break
+            if told.get("n") == n and told.get("kind") not in ("news", "around"):
+                return told
+        raise Away("no answer")
+
+
+def mac():
+    try:
+        with open(FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def reach():
+    one = mac()
+    if not one:
+        raise Away("there's no Mac yet")
+    wire = Wire(one["host"], one["port"], one["id"], base64.b64decode(one["key"]))
+    if wire.answer(wire.say(hello=one["id"]), 6).get("kind") != "hello":
+        raise Away("it doesn't know this computer")
+    return wire
+
+
+def pair(link):
+    url = urllib.parse.urlparse(link)
+    given = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+    try:
+        host, port, name, key = given["host"], int(given["port"]), given["id"], bytes.fromhex(given["key"])
+    except (KeyError, ValueError):
+        sys.exit("That isn't a link from Smew.")
+    # Anybody can make a link, so it only counts if it leads into the owner's network.
+    if url.scheme != "smew" or url.netloc != "pair" or len(key) != 32 or not 0 < port < 65536 or not tailnet(host):
+        sys.exit("That isn't a link from Smew on your own Tailscale network.")
+    try:
+        wire = Wire(host, port, name, key)
+        # That key was on a screen, so it's swapped for one that never was.
+        told = wire.answer(wire.say(hello=name, name=socket.gethostname().split(".")[0].capitalize()), 10)
+        new = base64.b64decode(told.get("key") or "")
+    except Away as e:
+        sys.exit(f"Your Mac didn't let this computer in ({e}). A code works once, for 5 minutes.")
+    if len(new) != 32 or not told.get("id"):
+        sys.exit("Your Mac didn't let this computer in.")
+    kept = {"name": told.get("name") or given.get("name", "Your Mac"), "host": host, "port": port, "id": told["id"],
+            "key": base64.b64encode(new).decode(), "madeUp": bool(told.get("madeUp"))}
+    os.makedirs(os.path.dirname(FILE), mode=0o700, exist_ok=True)
+    # Readable by nobody else from the moment it's there.
+    fd = os.open(FILE + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(kept, f)
+    os.replace(FILE + ".new", FILE)
+    print(f"This computer gets its page from {kept['name']} now." + (" It's made-up mail." if kept["madeUp"] else ""))
+
+
+def watch():
+    """Like `hey watch`: a line of JSON for each change."""
+    def tell(change):
+        print(json.dumps({"change": change}), flush=True)  # whoever listened may be gone, and then this ends too
+    up = None
+    while True:
+        try:
+            wire = reach()
+            up = True
+            tell("ready")
+            while True:
+                try:
+                    kind = wire.hear(30).get("kind")
+                    if kind in ("news", "around"):
+                        tell(kind)
+                except TimeoutError:
+                    # A line can look fine and be dead after a sleep.
+                    wire.answer(wire.say(), 10)
+        except Away:
+            if up is not False:
+                tell("disconnected")
+            up = False
+        time.sleep(5)
+
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+LIMITS = {"list": 30, "github": 30, "read": 30, "envelope": 30, "files": 30, "all": 60, "people": 60, "file": 60, "send": 60, "reply": 60,
+          "forward": 60, "compose": 60, "seen": 60, "delete": 60, "around": 10, "rules": 10, "costs": 10, "sort": 180, "rule": 150,
+          "forget": 150, "draft": 150, "write": 150}
+TOLD = ("draft", "send", "reply", "forward", "write", "compose", "rule")
+
+
+def local(words):
+    """The helper on this computer, for what is on this computer: its own agents."""
+    for at in (os.environ.get("SMEW_LOCAL"), os.path.join(HERE, "smewmail"), os.path.join(HERE, "..", "helper", "smewmail")):
+        if at and os.access(at, os.X_OK):
+            try:
+                done = subprocess.run([at, *words], stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+                return json.loads(done.stdout) if done.returncode == 0 else None
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                return None
+    return None
+
+
+def ask(words, data=b""):
+    wire = reach()
+    told = wire.answer(wire.say(words, data), LIMITS[words[0]] + 5)
+    if told.get("kind") != "said":
+        sys.exit(1)
+    return base64.b64decode(told.get("data") or "")
+
+
+def main(words):
+    if len(words) == 2 and words[0] == "pair":
+        return pair(words[1])
+    if words == ["paired"]:
+        one = mac()
+        print(one["name"] if one else "No Mac yet.")
+        return None if one else 1
+    if words == ["forget"]:
+        try:
+            os.remove(FILE)
+        except FileNotFoundError:
+            pass
+        return print("Take this computer off the list on your Mac too, under “Your other devices”.")
+    if words == ["watch"]:
+        return watch()
+    if len(words) == 2 and words[0] == "go":  # a pane on this computer
+        return print(json.dumps(local(words) or {}))
+    if not words or words[0] not in LIMITS:
+        sys.stderr.write(__doc__)
+        return 2
+    if words == ["around"]:
+        there = json.loads(ask(words))["things"]
+        name = mac()["name"]
+        for one in there:
+            one["block"] = ""  # its pane is on the Mac
+            if one.get("source") == "agent":
+                one["who"] = f"{one.get('who', '')} on {name}"
+        return print(json.dumps({"things": there + ((local(words) or {}).get("things") or [])}))
+    if words[0] == "seen":
+        ours = [w for w in words[1:] if w.startswith("x:")]
+        if ours:
+            local(["seen", *ours])  # to take off what isn't there does nothing
+    sys.stdout.buffer.write(ask(words, sys.stdin.buffer.read() if words[0] in TOLD else b""))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Away as e:
+        sys.stderr.write(f"smew-link: can't reach the Mac: {e}\n")
+        sys.exit(AWAY)
+    except (KeyboardInterrupt, BrokenPipeError):
+        os._exit(0)

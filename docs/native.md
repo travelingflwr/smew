@@ -27,7 +27,8 @@ It answers "what needs me, and what can I let go of?", not "what arrived?".
 ## The seam
 
 Everything the app knows comes from `helper/smewmail`, as JSON: `list`, `sort`, `read`,
-`seen`, `delete`, `draft`, `send`, `rules`, `rule`, `forget`, `around`, `github`, `costs`.
+`seen`, `delete`, `draft`, `send`, `envelope`, `reply`, `forward`, `write`, `compose`,
+`people`, `files`, `file`, `rules`, `rule`, `forget`, `around`, `github`, `costs`.
 The top of `helper/main.blood` says what each does, and `rex/test/fake_helper` answers
 them with made-up mail, so an app can be built and tested without anybody's inbox.
 
@@ -80,9 +81,20 @@ has the Mac run the helper's commands. No server.
   that was never on a screen. The phone keeps it in its keychain, the Mac in
   `~/Library/Application Support/Smew/phones.json`, for its owner only.
 - **What a phone may ask** is a short list (`Phones.limit`). Terminals aren't on it.
+- **A computer** comes in by the same door, with `link/smew-link`: the code is copied
+  instead of scanned. Its own agents are added to the Mac's.
 - **Sorting** is paid for once: whoever asks meanwhile gets the same answer.
 - **Without the Mac** a phone shows the last page it saw and how old that is. What was
   decided comes back on the list, and nothing that may have been done is sent twice.
+
+## Writing
+
+- An answer to a row is sent with `send ID@AT`. For any other mail it's `reply TOPIC@AT` and
+  `forward TOPIC@AT`, where `AT` is the newest message that was on the screen: with news
+  since then, nothing is sent.
+- What was typed is sent as HTML with the same letters and lines. As Markdown, a line
+  break would be lost.
+- `hey` has to be 1.15 or later. Older ones don't know `reply --dry-run`.
 
 ## Testing
 

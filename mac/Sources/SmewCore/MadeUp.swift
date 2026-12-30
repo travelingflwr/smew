@@ -20,7 +20,18 @@ public actor MadeUpHelper: Helper {
             log.append("draft \(words[1]) \(said)")
             try? await Task.sleep(for: .seconds(0.6))
             return json(["text": said + ".\n\nSee you there!", "subject": "Re: Moon", "from": "me@example.com", "to": ["Captain Marzipan <captain@example.com>"], "cc": []])
-        case "seen", "delete", "send":
+        case "envelope": return json(["text": "", "subject": "Re: Moon", "from": "me@example.com", "to": ["Captain Marzipan <captain@example.com>"], "cc": []])
+        case "write":
+            let wish = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any]
+            log.append("write \(wish?["words"] as? String ?? "")")
+            try? await Task.sleep(for: .seconds(0.6))
+            let subject = wish?["subject"] as? String ?? ""
+            return json(["text": "Quack!\n\n\(wish?["words"] as? String ?? "").\n\nYours in feathers", "subject": subject.isEmpty ? "About the pond" : subject, "from": "", "to": [], "cc": []])
+        case "people":
+            return json(["people": [["name": "Captain Marzipan", "email": "captain@example.com"], ["name": "Sir Quacksalot", "email": "quack@example.com"], ["name": "Kim the Kraken", "email": "kim@example.com"]], "from": ["me@example.com"]])
+        case "files": return json(["files": words[1] == "103" ? [["id": "1:duck", "name": "crew photo.png", "kind": "image/png", "size": 1200], ["id": "2:map", "name": "map of the moon.pdf", "kind": "application/pdf", "size": 48200]] : []])
+        case "file": return json(["data": Self.duck])
+        case "seen", "delete", "send", "reply", "forward", "compose":
             log.append(([words[0]] + words.dropFirst().map { String($0.prefix { $0 != "@" }) }).joined(separator: " "))
             return json(["done": [], "kept": []])
         case "rules": return json(["rules": rules])
@@ -56,5 +67,6 @@ public actor MadeUpHelper: Helper {
          item(10, "Tent Emporium", "Again!", 8, "quiet", "Sale on cats for tents", kind: "offer"),
          item(9, "The Daily Duck", "Issue 12", 7, "quiet", "Bread: a review", kind: "newsletter")]
     }
+    private static let duck = "iVBORw0KGgoAAAANSUhEUgAAAVAAAAD8CAIAAACuI2uvAAAEuUlEQVR42u3dsQ3CMBRFUQahoIiSieioaKiZhIIZoGAGamYhWzABkoWMbP9/pDsAMj6vs7LZ7mZJSdo4Agl4ScBLAl4S8JKAlwS8JOAlAS8JeEnASwJeAl4S8GrW6XgYIv8U8AJewAt4AS/gBTzwwAt44IEX8MADL+CBB17AAw888AIeeOAFPPDAC3jggRfwAl7AC3iMv7eu7yEyDcALeOCBF/ACHnjgBTzwwAt44IEX8MADL+CBB17AAw888AIeeOAFPPDAC3jggRfwwAMv4IEHHuNMmQbggQceeOCBB17AAw+8gAceeAEPPPACHnjggRfwwAMv4IEHXsADDzzwwAMPPPDAAw888MADDzzwwAMPfD7GyzxVzzQAL+CBB17AAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAt44IEHXsADD7yABx74Fl1vzyFqyzjeNAAPPPDAAw888MALeOCBF/DAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAA5/1eewo4D2PBR544IEHHnjggQceeOCBBx544IEX8MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw98r7X97CTGAh544AU88MADL+CBB17AAw+8gAceeOCBBx544IEHHnjggQceeOCBBx544IEX8MADL+CBB17AAw888AI+B+Py3xlvmIAHHnjgBTzwwAt44IEX8MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAC3jggcfYo9d64Ecp3tgBDzzwwAt44IEHHnjggQceeOCBBx544IEHHnjggQceeOCBBx544IEHHnjggQceeOCBBx544IEHHnjgBTzwwGMsAQ+8BDzwAh544AU88MALeOCBF/DAAy/ggQdewAMPvIAHHngBDzzwAh544AU88BLwwAt44IH/vWWeggU88MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADD7znsb1OA8b9BzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwOfOZycxjhHwwAMPvIAHHnjggQceeOCBBx544AU88MALeOCBF/DAAy/ggQdewAMPvIAHHngBDzzwwAMv4IGPC37/uKti5ZfJiNTFWV7m+wk88MADL+CBB17AAw+8gAceeOCBBx544IEHHnjggQceeOCBBx544IEHHnjggQceeOCBBx544IEHXsADD/x/Ol9ehRmRnI3yH41yk4EHHnjgHRPwwAMPPPDAAw888MADDzzwwAMPPPDAAw888MADDzzwwAMPPPDAAw888G4y8MAD7yYDDzzwwDsm4IEHPmLmRp7HAg+8gAdeAh54CXjgJeCBl4AHXgIeeAl44CXggZeAB14CHngBDzzwAh544AW8jJ2AF/ACXsALeAEv4AW8gBfwAl7AC3gBL+AFPPACHnjgBbyzAl7AC3gBL+AFvDrpA1lzF30bQelRAAAAAElFTkSuQmCC"
     private static let letter = "Ahoy!\n\nThe rocket is packed, and there's room for you and one sandwich. I need to tell the moon which day we're coming.\n\nIs it Saturday or Sunday?\n\nThe map is at https://example.com/moon\n\nYours from the launch pad,\nCaptain Marzipan"
 }

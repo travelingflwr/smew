@@ -6,6 +6,7 @@
         <file alias="WordButton.qml">WordButton.qml</file>
         <file alias="Chip.qml">Chip.qml</file>
         <file alias="Line.qml">Line.qml</file>
+        <file alias="People.qml">People.qml</file>
         <file alias="LetterWindow.qml">LetterWindow.qml</file>
         <file alias="smew.svg">../share/smew.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>

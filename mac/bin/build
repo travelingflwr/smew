@@ -13,7 +13,7 @@ cp Info.plist "$app/Contents/Info.plist"
 cp ../rex/test/fake_helper "$app/Contents/Resources/"
 # The helper reads what it tells Claude from the files beside it.
 mkdir "$app/Contents/Resources/helper"
-cp ../helper/smewmail ../helper/{sorter,writer}.{txt,json} "$app/Contents/Resources/helper/"
+cp ../helper/smewmail ../helper/{sorter,writer,starter}.{txt,json} "$app/Contents/Resources/helper/"
 swift icon.swift ../share/smew.svg build/smew.iconset
 iconutil -c icns build/smew.iconset -o "$app/Contents/Resources/Smew.icns"
 codesign --force --sign - "$app/Contents/Resources/helper/smewmail" "$app"

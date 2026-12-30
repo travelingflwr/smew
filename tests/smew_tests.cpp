@@ -253,6 +253,85 @@ private slots:
         QCOMPARE(log().filter("send").size(), 1);
     }
 
+    // Any mail can be answered or passed on, but only the message that was on the screen.
+    void anyMailCanBeAnsweredByHandAndPassedOn() {
+        qputenv("SMEW_FAKE", "answers");
+        Backend backend(fakeHelper());
+        backend.setHoldTime(50);
+        backend.setView("all");
+        QTRY_VERIFY(ids(backend).contains("all:150"));
+        backend.open("all:150");
+        QCOMPARE(backend.letter()["canForward"].toBool(), false); // it isn't here yet
+        QTRY_COMPARE(backend.letter()["canForward"].toBool(), true);
+        backend.answerByHand();
+        QTRY_COMPARE(backend.draft()["state"].toString(), QString("ready"));
+        QCOMPARE(backend.draft()["to"].toStringList(), QStringList{"Maren Holt <maren@example.com>"});
+        backend.sendDraft("By hand");
+        QTRY_COMPARE(log().size(), 1);
+        QVERIFY2(log()[0].startsWith("reply 150@2") && log()[0].endsWith("| By hand"), qPrintable(log()[0]));
+
+        backend.open("all:150");
+        QTRY_COMPARE(backend.letter()["canForward"].toBool(), true);
+        backend.forward();
+        backend.sendDraft(""); // to nobody
+        QCOMPARE(backend.held()["count"].toInt(), 0);
+        backend.sendDraft(QVariantMap{{"to", QStringList{"sam@example.com"}}});
+        QCOMPARE(backend.held()["kind"].toString(), QString("forward"));
+        QTRY_COMPARE(log().size(), 2);
+        QVERIFY(log()[1].startsWith("forward 150@2") && log()[1].contains(" sam@example.com "));
+    }
+
+    void aNewLetterIsWrittenPutAwayTakenBackAndSent() {
+        qputenv("SMEW_FAKE", "answers");
+        Backend backend(fakeHelper());
+        backend.setHoldTime(300);
+        backend.refresh();
+        QTRY_VERIFY(backend.loaded());
+        backend.compose();
+        QTRY_COMPARE(backend.senders().value(0), QString("me@example.com"));
+        QCOMPARE(backend.suggest("bo"), QStringList{"Boot Store <boots@example.com>"});
+        QCOMPARE(backend.suggest("Ann <a@example.com>, re"), QStringList{"Sam Reed <sam@example.com>"});
+        QCOMPARE(backend.complete("Ann <a@example.com>, re", "Sam Reed <sam@example.com>"), QString("Ann <a@example.com>, Sam Reed <sam@example.com>, "));
+        QCOMPARE(backend.lacking({}), QString("people"));
+        QCOMPARE(backend.lacking({{"to", QStringList{"Ann"}}}), QString("address"));
+        const QStringList ann{"Ann <ann@example.com>"};
+        QCOMPARE(backend.lacking({{"to", ann}}), QString("subject"));
+        backend.write("the boat is ready", {{"to", ann}});
+        QTRY_COMPARE(backend.draft()["state"].toString(), QString("ready"));
+        QCOMPARE(backend.draft()["to"].toStringList(), ann);
+        QCOMPARE(backend.draft()["subject"].toString(), QString("About that"));
+        const QVariantMap now{{"to", ann}, {"cc", QStringList()}, {"subject", "About that"}, {"text", "My words"}};
+        backend.dropDraft(now);
+        QVERIFY(backend.dropped() && backend.draft().isEmpty());
+        backend.undo();
+        QCOMPARE(backend.draft()["text"].toString(), QString("My words"));
+        backend.sendDraft(now);
+        backend.undo();
+        QTest::qWait(500);
+        QCOMPARE(log().size(), 1); // only what Claude was asked
+        QCOMPARE(backend.draft()["text"].toString(), QString("My words"));
+        backend.sendDraft(now);
+        QTRY_COMPARE(log().size(), 2);
+        QCOMPARE(log()[1], QString("compose Ann <ann@example.com> About that | My words"));
+    }
+
+    void addresses() {
+        for (const char *good : {"ann@example.com", "Ann <ann@example.com>"}) QVERIFY2(Backend::address(good), good);
+        for (const char *bad : {"", "Ann", "ann@", "@example.com", "ann@example", "-a@example.com", "a b@example.com", "Ann <ann>", "a@b@example.com", "Ann <ann@example.com"})
+            QVERIFY2(!Backend::address(bad), bad);
+    }
+
+    void picturesComeWithTheMail() {
+        qputenv("SMEW_FAKE", "answers");
+        Backend backend(fakeHelper());
+        backend.refresh();
+        QTRY_VERIFY(backend.loaded());
+        backend.open("thing:cabin");
+        auto files = [&] { return backend.letter()["mails"].toList().value(0).toMap()["files"].toList(); };
+        QTRY_VERIFY(files().size() == 2 && files()[0].toMap()["source"].toString().startsWith("data:image/png;base64,"));
+        QCOMPARE(files()[1].toMap()["picture"].toBool(), false);
+    }
+
     void whoOwesAnAnswerForDaysNeedsYou() {
         qputenv("SMEW_FAKE", "answers");
         Backend backend(fakeHelper());
