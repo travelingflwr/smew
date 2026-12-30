@@ -31,10 +31,10 @@ enum Launch {
     }
 
     /// Stops the server and starts it, for a permission that only counts from the start.
-    static func again(_ server: MacHelper) async {
-        _ = await server.ask(["leave"], input: Data(), timeout: 5)
-        try? await Task.sleep(for: .seconds(1))
+    /// It's told to stop, and finishes what it's sending first.
+    static func again() async {
         await start()
+        await Task.detached { _ = launchctl("kickstart", "-k", "\(domain)/\(label)") }.value
     }
 
     /// An older server makes room for the one that came with this window.

@@ -91,7 +91,6 @@ import Foundation
         watch?.stop()
         await phones.finish()
         phones.stop()
-        unlink(socket.path)
     }
 
     /// Which build a program is, so a window knows when the server is an older one.

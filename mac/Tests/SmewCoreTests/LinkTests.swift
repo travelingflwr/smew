@@ -66,6 +66,26 @@ import Testing
         return MacHelper(socket: socket, news: heard)
     }
 
+    // macOS starts the new server while the old one is still on its way out.
+    @Test func anOldServerLeavesTheNewOnesFileAlone() async throws {
+        let ((old, _), (new, _)) = (door(), door())
+        let socket = URL(filePath: "/tmp/smew-\(UUID().uuidString.prefix(8))/s")
+        try old.letWindowsIn(at: socket)
+        try await Task.sleep(for: .milliseconds(500))
+        try new.letWindowsIn(at: socket)
+        try await Task.sleep(for: .milliseconds(500))
+        old.stop()
+        try await until { FileManager.default.fileExists(atPath: socket.path) }
+        #expect(said(await MacHelper(socket: socket, news: { _ in }).ask(["list"], input: Data(), timeout: 5)))
+        // And whoever takes the file away, it's back.
+        try FileManager.default.removeItem(at: socket)
+        try await until { FileManager.default.fileExists(atPath: socket.path) }
+        #expect(said(await MacHelper(socket: socket, news: { _ in }).ask(["list"], input: Data(), timeout: 5)))
+        try await Task.sleep(for: .milliseconds(500))
+        new.stop()
+        #expect(!FileManager.default.fileExists(atPath: socket.path))
+    }
+
     @Test func aWindowNeedsNoKeyAndOpensNoDoor() async throws {
         let (phones, _) = door()
         let window = try window(phones)

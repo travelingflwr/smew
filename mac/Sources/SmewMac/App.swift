@@ -73,7 +73,7 @@ private struct OpensSettings: ViewModifier {
         desk.interrupting = Interrupting(line)
         super.init()
         hear.desk = desk
-        if !madeUp { desk.restartServer = { [line] in Task { await Launch.again(line) } } }
+        if !madeUp { desk.restartServer = { Task { await Launch.again() } } }
     }
     @MainActor private final class Ears {
         weak var desk: Desk?

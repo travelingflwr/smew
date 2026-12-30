@@ -46,6 +46,9 @@ public actor OneSorter: Helper {
     @ObservationIgnored private var turn = 0
     @ObservationIgnored private var wires: [ObjectIdentifier: (wire: Wire, phone: String?)] = [:]
     @ObservationIgnored private var windows: NWListener?
+    /// The file that windows come in through, as this server made it.
+    @ObservationIgnored private var way: (socket: URL, id: UInt64)?
+    @ObservationIgnored private var minding: Task<Void, Never>?
     @ObservationIgnored private let build: String
     @ObservationIgnored private var busy = 0
     @ObservationIgnored private var expiry: Task<Void, Never>?
@@ -274,6 +277,35 @@ public actor OneSorter: Helper {
         }
         new.start(queue: .main)
         windows = new
+        way = nil
+        minding?.cancel()
+        minding = Task { [weak self] in
+            var looks = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(looks < 10 ? 0.2 : 2))
+                looks += 1
+                guard let self, !Task.isCancelled else { return }
+                let now = Self.id(of: socket)
+                if way == nil { way = now.map { (socket, $0) } }
+                // The server before this one may have taken it along when it left.
+                if now == nil, way != nil || looks > 10 {
+                    try? letWindowsIn(at: socket)
+                    return
+                }
+            }
+        }
+    }
+    private static func id(of file: URL) -> UInt64? {
+        var about = stat()
+        return lstat(file.path, &about) == 0 ? UInt64(about.st_ino) : nil
+    }
+
+    /// Takes the file away, unless a newer server has made its own there.
+    private func noMoreWindows() {
+        minding?.cancel()
+        if let way, Self.id(of: way.socket) == way.id { unlink(way.socket.path) }
+        way = nil
+        windows?.cancel()
     }
 
     private func serveWindow(_ wire: Wire) async throws {
@@ -347,7 +379,7 @@ public actor OneSorter: Helper {
         looking?.cancel()
         expiry?.cancel()
         close(.shut)
-        windows?.cancel()
+        noMoreWindows()
         for one in wires.values { one.wire.close() }
     }
 }
