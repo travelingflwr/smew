@@ -12,7 +12,7 @@ import Testing
     }
     deinit { try? FileManager.default.removeItem(at: folder) }
 
-    static let fake = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../rex/test/fake_helper").standardizedFileURL.path
+    static let fake = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../tests/fake_helper").standardizedFileURL.path
 
     func store(_ fake: String = "", hold: TimeInterval = 8, path: String = Bench.fake) -> Store {
         let store = Store(helper: ProgramHelper(path: path, environment: ["SMEW_FAKE": fake, "SMEW_LOG": folder.path + "/log"]))

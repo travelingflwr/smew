@@ -1,7 +1,7 @@
 namespace smewmail
 
 // Smew's helper: asks the `hey` command for mail, which gives it as Markdown,
-// has Claude say what each thread means, and prints tidy JSON for the Rex block.
+// has Claude say what each thread means, and prints tidy JSON for the apps.
 // HEY's sign-in and network stay in `hey`, and Claude's in `claude`, which runs
 // with no tools: it can answer, and nothing else. Only `seen` and `delete` change
 // mail, and only the threads they're given.

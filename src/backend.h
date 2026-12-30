@@ -50,7 +50,7 @@ class Backend : public QObject {
 public:
     // `watcher` is the command that prints a line whenever HEY changes; without
     // one, mail is only fetched when asked. `state` is the helper's folder: what
-    // another Smew (the bar's, or the one in Rex) clears or sorts shows here too.
+    // another Smew (like the bar's) clears or sorts shows here too.
     explicit Backend(const QString &helper, const QStringList &watcher = {}, const QString &state = {},
                      QObject *parent = nullptr);
     ~Backend() override;

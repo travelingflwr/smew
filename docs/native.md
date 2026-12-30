@@ -29,7 +29,7 @@ It answers "what needs me, and what can I let go of?", not "what arrived?".
 Everything the app knows comes from `helper/smewmail`, as JSON: `list`, `sort`, `read`,
 `seen`, `delete`, `draft`, `send`, `envelope`, `reply`, `forward`, `write`, `compose`,
 `people`, `files`, `file`, `rules`, `rule`, `forget`, `around`, `github`, `costs`.
-The top of `helper/main.blood` says what each does, and `rex/test/fake_helper` answers
+The top of `helper/main.blood` says what each does, and `tests/fake_helper` answers
 them with made-up mail, so an app can be built and tested without anybody's inbox.
 
 How rows are made from that is in `src/backend.cpp`: grouping by `thing`, folds,
@@ -45,7 +45,7 @@ run on a Mac, so the question of who reads the mail for a phone can wait.
 1. See whether the helper builds and runs on the Mac: `cd helper && blood test && blood
    build -o smewmail`, then `./smewmail list`. This decides the rest. If Blood has no
    macOS build, say so before porting the helper to anything else.
-2. The list, on `rex/test/fake_helper`: look, folds, one page.
+2. The list, on `tests/fake_helper`: look, folds, one page.
 3. Every action three ways: pointing at a row, a two-finger swipe on it, and a key (the
    keys are in the README). A swipe is seen, and can be undone like the rest.
 4. Mail over the list, answers and the draft, still on the fake helper.

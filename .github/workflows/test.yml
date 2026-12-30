@@ -25,7 +25,7 @@ jobs:
 
       - name: Install the dependencies
         # The tests stand in for the mail helper with a Python script, so Blood isn't needed. The container has no fonts.
-        run: pacman -S --noconfirm --needed base-devel cmake dbus python luajit qt6-base qt6-declarative qt6-svg ttf-dejavu
+        run: pacman -S --noconfirm --needed base-devel cmake dbus python qt6-base qt6-declarative qt6-svg ttf-dejavu
 
       - name: Set up a user and a locale like a desktop's
         # Root can read any file, so tests about unreadable ones need an ordinary user, with a second group for tests that change a file's group; and the container generates no locale.
@@ -42,6 +42,3 @@ jobs:
 
       - name: Test
         run: su tester -c 'LANG=en_US.UTF-8 dbus-run-session -- bin/test'
-
-      - name: Test the Rex pane
-        run: su tester -c 'LANG=en_US.UTF-8 python3 -I rex/test/pty_test.py'

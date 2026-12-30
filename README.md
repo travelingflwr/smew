@@ -59,11 +59,9 @@ Trash. Both can be undone for 8 seconds.
 
 - `src/`: the app, in Qt Quick. `smew --watch` has no window: it prints how many
   things are in each state whenever that changes.
-- `src/Plumage.qml`: how it looks. Plumage began as a Lua file for Rex blocks
-  (`rex/plumage.lua`); this is the same shapes, colors and rules for Qt.
+- `src/Plumage.qml`: how it looks. Plumage began as a Lua file for
+  panes in the Rex terminal; this is the same shapes, colors and rules for Qt.
 - `omarchy/`: the icon in Omarchy's bar, which runs `smew --watch`.
-- `rex/`: the same list as a pane in Rex (1.1 or later), and `rex/smew-terminal`
-  for any terminal. See `docs/blocks.md`.
 - `mac/`, `ios/`: Smew for Mac, iPhone and iPad. See `docs/native.md`.
 - `link/`: `smew-link`, for a computer that gets its page from your Mac: it answers like
   `smewmail` and has the Mac do the work. Then mail is read, sorted and paid for once.
@@ -74,14 +72,13 @@ Trash. Both can be undone for 8 seconds.
 ## You need
 
 [HEY](https://hey.com) with its `hey` command signed in, [Claude Code](https://claude.com/claude-code)
-signed in, [Omarchy](https://omarchy.org) (or Rex for the pane), and
+signed in, [Omarchy](https://omarchy.org), and
 [Blood](https://github.com/anomalyco/blood) to build the helper. This is early.
 
 ## Build
 
     (cd helper && blood test && blood lint && blood build -o smewmail)
     bin/build && bin/test
-    python3 -I rex/test/pty_test.py
     cmake --install build --prefix ~/.local
     cp -r omarchy/. ~/.config/omarchy/plugins/travelingflwr.smew/
     omarchy bar put travelingflwr.smew --section right
@@ -90,5 +87,5 @@ With Smew on a Mac, a second computer needs neither HEY, Claude nor Blood. On th
 ☰, Your other devices, add one, copy a command for it. Paste that in a terminal here, and
 start Smew again. `~/.local/lib/smew/smew-link forget` undoes it. Both need Tailscale.
 
-The tests use made-up mail (`rex/test/fake_helper`), never HEY. To see the app with
-it: `SMEW_HELPER=$PWD/rex/test/fake_helper build/smew`.
+The tests use made-up mail (`tests/fake_helper`), never HEY. To see the app with
+it: `SMEW_HELPER=$PWD/tests/fake_helper build/smew`.

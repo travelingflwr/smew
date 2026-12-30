@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 
 // One row of the list: a heading, a thing and its state, a fold of small
-// matters, or a single email. It's drawn like the pane in Rex: a thin round
+// matters, or a single email. A thin round
 // bracket holds the lines of a thing together, and a pill marks what's pointed
 // at. What can be done with it shows over the date, so nothing moves.
 Item {

@@ -16,7 +16,7 @@ server="$app/Contents/Library/LoginItems/SmewServer.app"
 mkdir -p "$server/Contents/MacOS" "$server/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/SmewServer" "$server/Contents/MacOS/SmewServer"
 cp Server.plist "$server/Contents/Info.plist"
-cp ../rex/test/fake_helper "$app/Contents/Resources/"
+cp ../tests/fake_helper "$app/Contents/Resources/"
 # The helper reads what it tells Claude from the files beside it.
 mkdir "$app/Contents/Resources/helper"
 cp ../helper/smewmail ../helper/{sorter,writer,starter}.{txt,json} "$app/Contents/Resources/helper/"

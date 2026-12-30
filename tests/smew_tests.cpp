@@ -919,7 +919,7 @@ private slots:
 private:
     QScopedPointer<QTemporaryDir> m_dir;
 
-    static QString fakeHelper() { return QFINDTESTDATA("../rex/test/fake_helper"); }
+    static QString fakeHelper() { return QFINDTESTDATA("fake_helper"); }
     QStringList log() const {
         QFile file(m_dir->path() + "/log");
         return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts) : QStringList();
