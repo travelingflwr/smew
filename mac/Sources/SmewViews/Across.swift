@@ -88,13 +88,13 @@ private final class KeyedController: UIHostingController<SmewView> {
     private static let named = [UIKeyCommand.inputDownArrow: "down", UIKeyCommand.inputUpArrow: "up", UIKeyCommand.inputEscape: "escape",
                                 UIKeyCommand.inputPageDown: "pagedown", UIKeyCommand.inputPageUp: "pageup", "\r": "return", " ": "space"]
     private static let titles = ["j": "Next", "k": "Previous", "\r": "Open", "w": "Why It's Here", "s": "Seen", "d": "Delete", "l": "Let Go of What's Done or Quiet",
-                                 "u": "Undo", "a": "All Mail, or Answer", "r": "Check for Mail", "m": "Menu", "f": "Font and Size", "?": "Keys and Swipes"]
+                                 "u": "Undo", "n": "New Email", "a": "All Mail, or Answer", "r": "Check for Mail", "m": "Menu", "f": "Font and Size, or Forward", "?": "Keys and Swipes"]
 
     override var keyCommands: [UIKeyCommand]? {
         var keys: [(String, UIKeyModifierFlags)] = [(UIKeyCommand.inputEscape, []), (".", .command), ("\r", .command)]
         if !typing {
             keys += [("z", .command)]
-            keys += (["j", "k", "\r", "w", "s", "d", "l", "u", "a", "r", "m", "f", "?", "1", "2", "3", "q", " "]
+            keys += (["j", "k", "\r", "w", "s", "d", "l", "u", "n", "a", "r", "m", "f", "?", "1", "2", "3", "q", " "]
                 + [UIKeyCommand.inputDownArrow, UIKeyCommand.inputUpArrow, UIKeyCommand.inputPageDown, UIKeyCommand.inputPageUp]).map { ($0, []) }
         }
         return keys.map { input, held in

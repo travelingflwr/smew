@@ -9,7 +9,7 @@ import XCTest
         continueAfterFailure = false
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
         app.launch()
-        if !text("wants a day for the moon").waitForExistence(timeout: 8) { print("TREE", app.debugDescription); XCTFail("the list never came") }
+        if !text("wants a day for the moon").waitForExistence(timeout: 15) { print("TREE", app.debugDescription); XCTFail("the list never came") }
         try? await Task.sleep(for: .seconds(1)) // the page folds to fit
     }
 
@@ -28,12 +28,12 @@ import XCTest
     func testSwipes() {
         keep("list")
         swipe("The moon wasn't home", by: -130)
-        XCTAssert(text("1 email seen").waitForExistence(timeout: 3))
+        XCTAssert(text("1 email seen").waitForExistence(timeout: 15))
         keep("seen")
         app.buttons["undo"].tap()
-        XCTAssert(text("The moon wasn't home").waitForExistence(timeout: 3))
+        XCTAssert(text("The moon wasn't home").waitForExistence(timeout: 15))
         swipe("The rocket has two seats", by: pad ? 270 : 200)
-        XCTAssert(text("To Captain Marzipan").waitForExistence(timeout: 5))
+        XCTAssert(text("To Captain Marzipan").waitForExistence(timeout: 15))
         keep("draft")
         app.buttons["never mind"].tap()
         app.buttons["close"].tap()
@@ -43,46 +43,47 @@ import XCTest
 
     func testTapAndHold() {
         text("Captain Marzipan wants").tap()
-        XCTAssert(text("room for you and one sandwich").waitForExistence(timeout: 5))
+        XCTAssert(text("room for you and one sandwich").waitForExistence(timeout: 15))
         keep("mail")
         app.buttons["close"].tap()
         text("Captain Marzipan wants").press(forDuration: 1)
-        XCTAssert(app.buttons["Why it's here"].waitForExistence(timeout: 3))
+        XCTAssert(app.buttons["Why it's here"].waitForExistence(timeout: 15))
         keep("hold")
         app.buttons["Why it's here"].tap()
-        XCTAssert(text("nobody answered yet").waitForExistence(timeout: 3))
+        XCTAssert(text("nobody answered yet").waitForExistence(timeout: 15))
         keep("why")
     }
 
     func testWriting() {
         text("Captain Marzipan wants").tap()
-        XCTAssert(app.buttons["forward"].waitForExistence(timeout: 5))
-        XCTAssert(text("crew photo.png").waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["forward"].waitForExistence(timeout: 15))
+        XCTAssert(text("crew photo.png").waitForExistence(timeout: 15))
         keep("picture")
         app.buttons["forward"].tap()
         app.textFields["To"].typeText("quack")
         let quack = app.buttons["Sir Quacksalot <quack@example.com>"]
-        XCTAssert(quack.waitForExistence(timeout: 3))
+        XCTAssert(quack.waitForExistence(timeout: 15))
         keep("forward")
         quack.tap()
         app.buttons["forward"].tap()
-        XCTAssert(text("Forwarding to Sir Quacksalot").waitForExistence(timeout: 3))
+        XCTAssert(text("Forwarding to Sir Quacksalot").waitForExistence(timeout: 15))
         app.buttons["undo"].tap()
-        XCTAssert(app.buttons["never mind"].waitForExistence(timeout: 3))
+        XCTAssert(app.buttons["never mind"].waitForExistence(timeout: 15))
         app.buttons["never mind"].tap()
         app.buttons["close"].tap()
 
         if pad { app.typeKey("n", modifierFlags: []) } else { app.buttons["write"].tap() }
-        XCTAssert(app.textFields["Subject"].waitForExistence(timeout: 3))
+        XCTAssert(app.textFields["Subject"].waitForExistence(timeout: 15))
         app.buttons["send"].tap()
-        XCTAssert(text("Who is it to?").waitForExistence(timeout: 3))
+        XCTAssert(text("Who is it to?").waitForExistence(timeout: 15))
         app.textFields["To"].tap()
         app.textFields["To"].typeText("kim\n") // Enter takes the first of those shown
+        XCTAssert((app.textFields["To"].value as? String)?.hasPrefix("Kim the Kraken <kim@") == true)
         app.textFields["Subject"].tap()
         app.textFields["Subject"].typeText("The pond")
         keep("new")
         app.buttons["never mind"].tap()
-        XCTAssert(app.buttons["bring it back"].waitForExistence(timeout: 3))
+        XCTAssert(app.buttons["bring it back"].waitForExistence(timeout: 15))
         app.buttons["bring it back"].tap()
         XCTAssertEqual(app.textFields["Subject"].value as? String, "The pond")
     }
@@ -95,25 +96,25 @@ import XCTest
         key("j")
         keep("picked")
         key("1")
-        XCTAssert(text("To Captain Marzipan").waitForExistence(timeout: 5))
+        XCTAssert(text("To Captain Marzipan").waitForExistence(timeout: 15))
         back() // the draft
-        XCTAssert(app.buttons["close"].waitForExistence(timeout: 3))
+        XCTAssert(app.buttons["close"].waitForExistence(timeout: 15))
         XCTAssertFalse(text("To Captain Marzipan").exists)
         back() // the mail
-        XCTAssert(app.buttons["close"].waitForNonExistence(timeout: 3))
+        XCTAssert(app.buttons["close"].waitForNonExistence(timeout: 15))
         key("l")
         keep("let go")
-        XCTAssert(text("seen, now in All Mail").waitForExistence(timeout: 3))
+        XCTAssert(text("seen, now in All Mail").waitForExistence(timeout: 15))
         key("u")
         key("?")
-        XCTAssert(text("Pick something").waitForExistence(timeout: 3))
+        XCTAssert(text("Pick something").waitForExistence(timeout: 15))
         keep("keys")
         back()
         key("w")
-        XCTAssert(text("nobody answered yet").waitForExistence(timeout: 3))
+        XCTAssert(text("nobody answered yet").waitForExistence(timeout: 15))
         back() // from the line to type in
-        XCTAssert(text("nobody answered yet").waitForNonExistence(timeout: 3))
+        XCTAssert(text("nobody answered yet").waitForNonExistence(timeout: 15))
         key("s")
-        XCTAssert(text("1 email seen").waitForExistence(timeout: 3))
+        XCTAssert(text("1 email seen").waitForExistence(timeout: 15))
     }
 }

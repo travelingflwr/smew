@@ -102,7 +102,8 @@ struct Composer: View {
         field(name, which, line) {
             // Enter takes the first of those shown, and then goes on.
             let last = Address.split(line.wrappedValue).last ?? ""
-            if let first = some.first, !Address.good(last) {
+            // The line has let go of the keyboard by now, so `some` can be empty already.
+            if let first = desk.suggest(line.wrappedValue).first, !Address.good(last) {
                 line.wrappedValue = Desk.complete(line.wrappedValue, with: first)
                 focus = which
             } else { focus = draft.kind == .new && desk.written?.subject.isEmpty == true ? .subject : .text }
