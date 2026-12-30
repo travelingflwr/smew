@@ -52,7 +52,6 @@ public struct SmewView: View {
         .foregroundStyle(Plumage.foreground)
         .tint(Plumage.accent)
         .environment(\.roomy, roomy)
-        .preferredColorScheme(.dark)
         .onChange(of: store.draft, initial: true) { _, draft in desk.take(draft) }
     }
 

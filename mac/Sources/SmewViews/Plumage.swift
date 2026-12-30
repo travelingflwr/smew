@@ -6,22 +6,23 @@ import SwiftUI
 /// something. A state always has the same shape and color, a fill means "you", and
 /// an agent's words are italic. src/Plumage.qml has the same rules for Qt.
 struct Plumage {
-    static let background = Color(hex: 0x1c2026)
-    static let foreground = Color(hex: 0xf4e5d3)
-    static let red = Color(hex: 0xd6674f)
-    static let yellow = Color(hex: 0xd7a84d)
-    static let green = Color(hex: 0x88a870)
-    static let cyan = Color(hex: 0x55aaa6)
-    static let blue = Color(hex: 0x718fc6)
-    static let magenta = Color(hex: 0xb77d96)
+    static let background = Color(night: 0x1c2026, day: 0xf7f6f2)
+    static let foreground = Color(night: 0xf4e5d3, day: 0x272624)
+    static let red = Color(night: 0xd6674f, day: 0xc93f26)
+    static let yellow = Color(night: 0xd7a84d, day: 0x9c6500)
+    static let green = Color(night: 0x88a870, day: 0x47792c)
+    static let cyan = Color(night: 0x55aaa6, day: 0x007a76)
+    static let blue = Color(night: 0x718fc6, day: 0x3462bc)
+    static let magenta = Color(night: 0xb77d96, day: 0xb03a72)
 
     static let accent = cyan
     static let chip = background // text on a fill, so it reads
     static let soft = foreground.opacity(0.85)
-    static let dim = foreground.opacity(0.62)
+    static let dim = Color(night: 0xa29a91, day: 0x6a6966)
     static let line = foreground.opacity(0.18)
-    static let raised = Color(hex: 0x2d3034)
-    static let rainbow = [red, yellow, green, cyan, blue, magenta]
+    static let raised = Color(night: 0x2d3034, day: 0xe9e8e4)
+    /// Only for show, so it's as bright by day as at night.
+    static let rainbow = [0xd6674f, 0xd7a84d, 0x88a870, 0x55aaa6, 0x718fc6, 0xb77d96].map { Color(hex: $0) }
 
     static func icon(_ state: SmewCore.State) -> String {
         switch state {
@@ -58,6 +59,14 @@ struct Plumage {
 }
 
 extension Color {
+    /// The pond at night, and the duck by day.
+    init(night: UInt32, day: UInt32) {
+        #if os(macOS)
+        self.init(nsColor: NSColor(name: nil) { NSColor(Color(hex: $0.bestMatch(from: [.aqua, .darkAqua]) == .aqua ? day : night)) })
+        #else
+        self.init(uiColor: UIColor { UIColor(Color(hex: $0.userInterfaceStyle == .light ? day : night)) })
+        #endif
+    }
     init(hex: UInt32) {
         self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
     }

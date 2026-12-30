@@ -2,7 +2,7 @@ import AppKit
 import SmewViews
 
 /// Shows the app without anybody at it, as OMARCHY_LOOK_* do for the Omarchy one.
-/// SMEW_LOOK is where the picture goes, SMEW_LOOK_SIZE the window's size, and
+/// SMEW_LOOK is where the picture goes, SMEW_LIGHT makes it day, SMEW_LOOK_SIZE the window's size, and
 /// SMEW_LOOK_DO what happens first: keys, `point:ID`, and `swipe:DISTANCE`,
 /// `flick:DISTANCE` (fast) or `hold:DISTANCE` (not let go of), as trackpad events, or
 /// `invite:FILE` for a phone's code, and `wait:SECONDS`. The
@@ -11,6 +11,7 @@ import SmewViews
     static func start(_ desk: Desk) {
         let environment = ProcessInfo.processInfo.environment
         guard let picture = environment["SMEW_LOOK"] else { return }
+        NSApp.appearance = NSAppearance(named: environment["SMEW_LIGHT"] == nil ? .darkAqua : .aqua)
         Task {
             try? await Task.sleep(for: .seconds(1))
             guard let window = NSApp.windows.first(where: { $0.contentView != nil && $0.isVisible }) else { exit(1) }

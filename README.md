@@ -18,6 +18,8 @@ Nothing is sent without that last click, and that one can be undone for 8 second
 too. If somebody owes you an answer for three days, the row comes back to you with a
 nudge to send.
 
+It's light by day and dark by night, as the computer is.
+
 "Why" says why a row is where it is. If that's wrong, say so in your own words
 ("receipts are never news") and Claude reads the list again by your rule.
 
